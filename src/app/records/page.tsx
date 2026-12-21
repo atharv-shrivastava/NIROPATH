@@ -1,563 +1,459 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import {
-  Activity,
-  AlertCircle,
-  CheckCircle2,
-  FileText,
-  ScanLine,
-  Trash2,
-  Upload,
-} from "lucide-react";
-import {
-  ClinicalRangeBar,
-  DataVisualizationCard,
-  MedicalStatusIndicator,
-  MetricCard,
-} from "@/components/clinical-futurism/DesignSystem";
-import { MedicalScanViewer } from "@/components/three/MedicalScanViewer";
-import { trackEvent } from "@/lib/analytics-client";
-import { useSession } from "@/components/providers/SessionProvider";
-import { formatShortDate } from "@/lib/format";
-import { getStrings } from "@/lib/i18n";
-import type { DocumentJob } from "@/lib/types";
-import { Card, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Download, FileText, Search, Trash2, Upload } from "lucide-react";
+import { MEDICAL_DOCUMENT_CATEGORIES, type MedicalDocumentRecord } from "@/lib/documents/document-types";
+import { Card, StatusChip } from "@/components/ui/Primitives";
+import type { MedicalExtractionResult } from "@/lib/medical-ocr/ocr-types";
 
-function parseRangeParameter(
-  valueStr: string,
-  refRange?: string
-): { val: number; low: number; high: number; status: "low" | "normal" | "high" } | null {
-  if (!refRange) return null;
-  const valMatch = valueStr.match(/-?\d+(\.\d+)?/);
-  const rangeMatch = refRange.match(/(-?\d+(?:\.\d+)?)\s*[-–to]+\s*(-?\d+(?:\.\d+)?)/i);
-  if (!valMatch || !rangeMatch) return null;
-  const val = Number.parseFloat(valMatch[0]);
-  const low = Number.parseFloat(rangeMatch[1]);
-  const high = Number.parseFloat(rangeMatch[2]);
-  if (!Number.isFinite(val) || !Number.isFinite(low) || !Number.isFinite(high) || high <= low) {
-    return null;
-  }
-  const status = val < low ? "low" : val > high ? "high" : "normal";
-  return { val, low, high, status };
-}
+type UploadItem = {
+  file: File;
+  progress: number;
+  status: "queued" | "uploading" | "success" | "duplicate" | "error";
+  message?: string;
+};
 
 export default function MedicalRecordsPage() {
-  const { session } = useSession();
-  const t = getStrings(session?.language ?? "en").pages.records;
-  const [docs, setDocs] = useState<DocumentJob[]>([]);
-  const [selectedId, setSelectedId] = useState<string>("doc-lab-01");
+  const [documents, setDocuments] = useState<MedicalDocumentRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [scanning, setScanning] = useState(false);
-  const [uploadType, setUploadType] = useState<DocumentJob["type"]>("report");
-  const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
-  const [editingVal, setEditingVal] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState("");
+  const [format, setFormat] = useState("");
+  const [sort, setSort] = useState("uploaded-desc");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [uploadItems, setUploadItems] = useState<UploadItem[]>([]);
+  const [allowDuplicate, setAllowDuplicate] = useState(false);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const [reportDateFrom, setReportDateFrom] = useState("");
+  const [reportDateTo, setReportDateTo] = useState("");
+  const [uploadDateFrom, setUploadDateFrom] = useState("");
+  const [uploadDateTo, setUploadDateTo] = useState("");
+  const [imageZoom, setImageZoom] = useState(100);
+  const [imageRotation, setImageRotation] = useState(0);
+  const [extraction, setExtraction] = useState<MedicalExtractionResult | null>(null);
+  const [processing, setProcessing] = useState(false);
+  const [correction, setCorrection] = useState<{ fieldKey: string; rawValue: string; unit: string; referenceRange: string } | null>(null);
+  const [allowExternalAi, setAllowExternalAi] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [useGeminiVision, setUseGeminiVision] = useState(true);
-  const [scanResult, setScanResult] = useState<{
-    reportId: string;
-    engine: string;
-    stages: Array<{ stage: string; status: string; detail: string }>;
-    fieldCount: number;
-  } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [metadata, setMetadata] = useState({ documentName: "", category: "", reportDate: "", healthcareProvider: "", doctorName: "", notes: "" });
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const loadDocuments = useCallback(async () => {
+    const params = new URLSearchParams();
+    if (search) params.set("search", search);
+    if (category) params.set("category", category);
+    if (status) params.set("status", status);
+    if (format) params.set("format", format);
+    if (reportDateFrom) params.set("reportDateFrom", reportDateFrom);
+    if (reportDateTo) params.set("reportDateTo", reportDateTo);
+    if (uploadDateFrom) params.set("uploadDateFrom", uploadDateFrom);
+    if (uploadDateTo) params.set("uploadDateTo", uploadDateTo);
+    params.set("sort", sort);
+    const response = await fetch(`/api/documents?${params}`, { cache: "no-store" });
+    if (response.status === 401) {
+      setNotice("Please sign in before accessing medical documents.");
+      setDocuments([]);
+    } else if (response.ok) {
+      const data = await response.json() as { documents: MedicalDocumentRecord[] };
+      setDocuments(data.documents);
+      if (!selectedId && data.documents[0]) setSelectedId(data.documents[0].id);
+    }
+    setLoading(false);
+  }, [search, category, status, format, sort, selectedId, reportDateFrom, reportDateTo, uploadDateFrom, uploadDateTo]);
 
   useEffect(() => {
-    void (async () => {
+    const timer = window.setTimeout(() => void loadDocuments(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadDocuments]);
+
+  useEffect(() => {
+    const delay = window.setTimeout(() => void loadDocuments(), 250);
+    return () => window.clearTimeout(delay);
+  }, [loadDocuments]);
+
+  const selected = documents.find((document) => document.id === selectedId) ?? null;
+
+  const selectDocument = (document: MedicalDocumentRecord) => {
+    setSelectedId(document.id);
+    setImageZoom(100);
+    setImageRotation(0);
+    setMetadata({
+      documentName: document.documentName,
+      category: document.category,
+      reportDate: document.reportDate ?? "",
+      healthcareProvider: document.healthcareProvider ?? "",
+      doctorName: document.doctorName ?? "",
+      notes: document.notes ?? "",
+    });
+    void fetch(`/api/documents/${document.id}/extracted-fields`, { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = await response.json() as { extraction?: MedicalExtractionResult | null };
+        setExtraction(data.extraction ?? null);
+      });
+  };
+
+  const uploadFiles = async (files: File[]) => {
+    if (!files.length) return;
+    uploadAbortRef.current?.abort();
+    uploadAbortRef.current = new AbortController();
+    setUploadItems(files.map((file) => ({ file, progress: 0, status: "queued" })));
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "uploading", progress: 35 } : item));
+      const form = new FormData();
+      form.append("files", file);
+      form.append("documentName", file.name);
+      form.append("category", category || "Other Medical Documents");
+      form.append("allowDuplicate", String(allowDuplicate));
       try {
-        const res = await fetch("/api/records");
-        if (res.ok) {
-          const data = (await res.json()) as { documents: DocumentJob[] };
-          setDocs(data.documents);
-          if (data.documents[0]) setSelectedId(data.documents[0].documentId);
-        }
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, []);
-
-  const currentDoc = docs.find((d) => d.documentId === selectedId) ?? docs[0];
-
-  const handleFileUpload = async (fileName: string, fileObj?: File) => {
-    setScanning(true);
-    try {
-      let scanOk = false;
-      if (fileObj) {
-        const form = new FormData();
-        form.append("file", fileObj);
-        form.append("useGeminiVision", String(useGeminiVision));
-        const scanRes = await fetch("/api/medical-reports/ocr-scan", {
+        const response = await fetch("/api/documents/upload", {
           method: "POST",
           body: form,
+          signal: uploadAbortRef.current.signal,
         });
-        if (scanRes.ok) {
-          const sd = (await scanRes.json()) as {
-            report: { reportId: string; parameters: unknown[] };
-            ocr: {
-              ocrEngineMode: string;
-              pipelineStages: Array<{ stage: string; status: string; detail: string }>;
-            };
-          };
-          setScanResult({
-            reportId: sd.report.reportId,
-            engine: sd.ocr.ocrEngineMode,
-            stages: sd.ocr.pipelineStages,
-            fieldCount: sd.report.parameters.length,
-          });
-          scanOk = true;
+        const data = await response.json() as {
+          uploaded?: MedicalDocumentRecord[];
+          duplicates?: Array<{ fileName: string; duplicateId: string }>;
+          failures?: Array<{ fileName: string; message: string }>;
+        };
+        if (response.status === 401) {
+          setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "error", progress: 100, message: "Sign in required." } : item));
+        } else if (data.failures?.length) {
+          setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "error", progress: 100, message: data.failures?.[0].message } : item));
+        } else if (data.duplicates?.length) {
+          setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "duplicate", progress: 100, message: "Identical document already exists. Upload cancelled." } : item));
+        } else if (data.uploaded?.[0]) {
+          setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "success", progress: 100 } : item));
+          setSelectedId(data.uploaded[0].id);
+          setNotice(`Uploaded "${file.name}" securely.`);
         }
+      } catch {
+        setUploadItems((items) => items.map((item, i) => i === index ? { ...item, status: "error", progress: 100, message: "Network interruption. Retry upload." } : item));
       }
-
-      const res = await fetch("/api/records", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName, type: uploadType, pageCount: 1 }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { document: DocumentJob };
-        setDocs((prev) => [data.document, ...prev]);
-        setSelectedId(data.document.documentId);
-        setNotice(
-          scanOk
-            ? `Scanned & uploaded "${fileName}" via OCR pipeline. Review extracted fields below or generate a temporary doctor QR link.`
-            : `Uploaded "${fileName}". Original remains preserved; review OCR fields below.`
-        );
-        void trackEvent({ name: "document_uploaded", route: "/records", meta: { type: uploadType } });
-      }
-    } finally {
-      window.setTimeout(() => setScanning(false), 1200);
     }
+    await loadDocuments();
   };
 
-  const saveCorrection = async (documentId: string, fieldKey: string) => {
-    const res = await fetch("/api/records", {
+  const saveMetadata = async () => {
+    if (!selected) return;
+    const response = await fetch(`/api/documents/${selected.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId, fieldKey, newValue: editingVal }),
+      body: JSON.stringify(metadata),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { document: DocumentJob };
-      setDocs((prev) => prev.map((d) => (d.documentId === documentId ? data.document : d)));
-      setEditingFieldKey(null);
-      setNotice(`Saved correction for "${fieldKey}". Original uploaded file remains unchanged.`);
-      void trackEvent({ name: "extraction_corrected", route: "/records", meta: { fieldKey } });
+    if (response.ok) {
+      setNotice("Document metadata updated.");
+      setEditing(false);
+      await loadDocuments();
     }
   };
 
-  const changeDocType = async (documentId: string, newType: DocumentJob["type"]) => {
-    const res = await fetch("/api/records", {
+  const deleteDocument = async () => {
+    if (!selected) return;
+    if (!window.confirm(`Delete "${selected.documentName}"? This also removes the original stored file.`)) return;
+    const response = await fetch(`/api/documents/${selected.id}`, { method: "DELETE" });
+    if (response.ok) {
+      setSelectedId(null);
+      setNotice("Document and its original stored file were deleted.");
+      await loadDocuments();
+    }
+  };
+
+  const retryProcessing = async () => {
+    if (!selected) return;
+    const response = await fetch(`/api/documents/${selected.id}/retry`, { method: "POST" });
+    if (response.ok) {
+      setNotice("Processing retry queued.");
+      await loadDocuments();
+    }
+  };
+
+  const processDocument = async () => {
+    if (!selected) return;
+    setProcessing(true);
+    const form = new FormData();
+    form.append("allowExternalAi", String(allowExternalAi));
+    const response = await fetch(`/api/documents/${selected.id}/process`, { method: "POST", body: form });
+    if (response.ok) {
+      const data = await response.json() as { extraction: MedicalExtractionResult };
+      setExtraction(data.extraction);
+      setNotice("OCR extraction completed. Review extracted fields against the original.");
+    } else {
+      setNotice("OCR processing could not be completed. The original document remains available.");
+    }
+    setProcessing(false);
+  };
+
+  const saveFieldCorrection = async () => {
+    if (!selected || !correction) return;
+    const response = await fetch(`/api/documents/${selected.id}/extracted-fields`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ documentId, type: newType }),
+      body: JSON.stringify({
+        fieldKey: correction.fieldKey,
+        correctedRawValue: correction.rawValue,
+        correctedUnit: correction.unit,
+        correctedReferenceRange: correction.referenceRange,
+        manualReviewStatus: "confirmed",
+      }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { document: DocumentJob };
-      setDocs((prev) => prev.map((d) => (d.documentId === documentId ? data.document : d)));
+    if (response.ok) {
+      setExtraction((current) => current ? {
+        ...current,
+        fields: current.fields.map((field) => field.fieldKey === correction.fieldKey
+          ? { ...field, rawValue: correction.rawValue, unit: correction.unit || undefined, referenceRange: correction.referenceRange || undefined, manualReviewStatus: "confirmed", validationStatus: "valid", flaggedUncertain: false }
+          : field),
+      } : current);
+      setCorrection(null);
+      setNotice("Extracted field correction saved. Original OCR evidence was preserved.");
     }
   };
-
-  const deleteDocument = async (documentId: string) => {
-    const res = await fetch(`/api/records?documentId=${encodeURIComponent(documentId)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setDocs((prev) => prev.filter((d) => d.documentId !== documentId));
-      setNotice("Document and its derived extraction were removed from this demo session.");
-    }
-  };
-
-  const rangeItems = (currentDoc?.extractedFields ?? [])
-    .map((f) => {
-      const parsed = parseRangeParameter(f.value, f.referenceRange);
-      return parsed ? { field: f, parsed } : null;
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
-
-  const abnormalCount = rangeItems.filter((x) => x.parsed.status !== "normal").length;
 
   return (
-    <div className="space-y-6">
-      {/* Header + Upload Strip */}
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0B5F5B]">
-            NIROPATH · Clinical Medical Analytics
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[var(--np-text)] sm:text-3xl">
-            {t.title}
-          </h1>
-          <p className="mt-1 text-sm text-[var(--np-text-muted)]">{t.subtitle}</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0B5F5B]">NIROPATH · Medical Vault</p>
+          <h1 className="mt-1 text-2xl font-extrabold tracking-tight text-[var(--np-text)] sm:text-3xl">Medical Documents</h1>
+          <p className="mt-1 text-sm text-[var(--np-text-muted)]">Upload, organize and open authorized medical reports.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Document classification type"
-            value={uploadType}
-            onChange={(e) => setUploadType(e.target.value as DocumentJob["type"])}
-            className="rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs font-semibold"
-          >
-            <option value="report">Report</option>
-            <option value="prescription">Prescription</option>
-            <option value="quotation">Quotation</option>
-            <option value="invoice">Invoice</option>
-            <option value="other">Other</option>
-          </select>
-
-          <label className="cf-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold">
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Upload / Scan Report</span>
-            <input
-              type="file"
-              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,image/*"
-              capture="environment"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void handleFileUpload(file.name, file);
-              }}
-            />
-          </label>
-
-          <a
-            href="/share-history"
-            className="rounded-xl border border-[#0B5F5B] bg-white px-3 py-2 text-xs font-bold text-[#0B5F5B] hover:bg-[#E3F5F3]"
-          >
-            Share History (QR)
-          </a>
-
-          <button
-            type="button"
-            onClick={() =>
-              void handleFileUpload(`sample_${uploadType}_${Date.now().toString().slice(-3)}.pdf`)
-            }
-            className="rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-bold text-[#082F35] hover:bg-[#E3F5F3]"
-          >
-            Simulate Sample Upload
-          </button>
-        </div>
+        <button type="button" onClick={() => inputRef.current?.click()} className="cf-gradient-btn inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold">
+          <Upload className="h-4 w-4" /> Upload documents
+        </button>
+        <input ref={inputRef} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.webp,image/*" className="sr-only"
+          onChange={(event) => void uploadFiles(Array.from(event.target.files ?? []))} />
       </div>
 
-      {/* Dedicated Upload & Scan Medical Reports Panel */}
       <Card>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-[var(--np-text)]">
-              <ScanLine className="h-4 w-4 text-[#0B5F5B]" aria-hidden="true" />
-              Upload &amp; Scan Medical Reports (OCR + Optional Gemini Vision)
-            </h2>
-            <p className="mt-0.5 text-xs text-[var(--np-text-muted)]">
-              Supports PDF, JPG, PNG, WEBP, TXT, and mobile camera scans (max 15 MB). Use synthetic test reports during free-tier development.
-            </p>
-          </div>
-          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-semibold text-[#082F35]">
-            <input
-              type="checkbox"
-              checked={useGeminiVision}
-              onChange={(e) => setUseGeminiVision(e.target.checked)}
-              className="h-4 w-4 accent-[#0B5F5B]"
-            />
-            Use Gemini Vision for photographed reports
-          </label>
+        <div
+          onDragEnter={(event) => { event.preventDefault(); setDragging(true); }}
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => { event.preventDefault(); setDragging(false); void uploadFiles(Array.from(event.dataTransfer.files)); }}
+          className={`flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 text-center transition ${dragging ? "border-[#23AFA5] bg-[#E3F5F3]" : "border-[var(--np-border)] bg-[var(--np-surface-warm)]"}`}
+          onClick={() => inputRef.current?.click()}
+        >
+          <Upload className="h-7 w-7 text-[#0B5F5B]" />
+          <p className="mt-2 text-sm font-bold">Drop medical documents here</p>
+          <p className="mt-1 text-xs text-[var(--np-text-muted)]">PDF, JPG, JPEG, PNG or WEBP · 15 MB maximum each</p>
         </div>
-
-        {scanResult && (
-          <div className="mt-3 rounded-2xl border border-[#4E8F8A] bg-[#E3F5F3] p-3 text-xs text-[#064A45]">
-            <p className="font-bold">
-              Scan completed · Report ID: <span className="font-mono">{scanResult.reportId}</span> · Engine:{" "}
-              <span className="font-mono">{scanResult.engine}</span> · Extracted {scanResult.fieldCount} field(s)
-            </p>
-            <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-5">
-              {scanResult.stages.map((st) => (
-                <div key={st.stage} className="rounded-xl bg-white/90 px-2.5 py-1.5 text-[11px] text-[#082F35]">
-                  <p className="font-bold">{st.stage}</p>
-                  <p className="text-[#365257]">{st.status}</p>
-                </div>
-              ))}
+        {uploadItems.length > 0 && (
+          <div className="mt-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-xs font-semibold">
+                <input type="checkbox" checked={allowDuplicate} onChange={(event) => setAllowDuplicate(event.target.checked)} />
+                Retain a separate copy for duplicate documents
+              </label>
+              <button type="button" onClick={() => uploadAbortRef.current?.abort()} className="rounded-lg border border-[var(--np-border)] px-3 py-1.5 text-xs font-bold">
+                Cancel remaining uploads
+              </button>
             </div>
+            {uploadItems.map((item, index) => (
+              <div key={`${item.file.name}-${index}`} className="rounded-xl border border-[var(--np-border)] p-3 text-xs">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="truncate font-semibold">{item.file.name}</span>
+                  <span className="font-bold">{item.status}</span>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--np-border)]">
+                  <div className="h-full bg-[#23AFA5] transition-all" style={{ width: `${item.progress}%` }} />
+                </div>
+                {item.message && <p className="mt-2 text-[11px] text-[#A62D38]">{item.message}</p>}
+              </div>
+            ))}
           </div>
         )}
       </Card>
 
-      {notice && (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-xl border border-[#9AD8D2] bg-[#E3F5F3] px-4 py-2.5 text-xs font-semibold text-[#08514C]"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {notice}
-        </div>
-      )}
+      {notice && <div role="status" className="rounded-xl border border-[#9AD8D2] bg-[#E3F5F3] px-4 py-2.5 text-xs font-semibold text-[#08514C]">{notice}</div>}
+
+      <div className="grid grid-cols-1 gap-2 md:grid-cols-6">
+        <label className="relative md:col-span-2">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--np-text-muted)]" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, provider or doctor" className="w-full rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] py-2.5 pl-9 pr-3 text-xs" />
+        </label>
+        <select value={category} onChange={(event) => setCategory(event.target.value)} className="rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs">
+          <option value="">All categories</option>
+          {MEDICAL_DOCUMENT_CATEGORIES.map((item) => <option key={item} value={item}>{item}</option>)}
+        </select>
+        <select value={format} onChange={(event) => setFormat(event.target.value)} className="rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs">
+          <option value="">All formats</option><option value="PDF">PDF</option><option value="JPEG">JPEG</option><option value="JPG">JPG</option><option value="PNG">PNG</option><option value="WEBP">WEBP</option>
+        </select>
+        <select value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs">
+          <option value="">All processing statuses</option>
+          <option value="QUEUED">Queued</option>
+          <option value="PROCESSING">Processing</option>
+          <option value="PROCESSED">Processed</option>
+          <option value="FAILED">Failed</option>
+          <option value="NEEDS_REVIEW">Needs review</option>
+        </select>
+        <select value={sort} onChange={(event) => setSort(event.target.value)} className="rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs">
+          <option value="uploaded-desc">Recently uploaded</option><option value="uploaded-asc">Oldest uploaded</option><option value="report-desc">Newest report</option><option value="report-asc">Oldest report</option><option value="name-asc">Alphabetical</option>
+        </select>
+      </div>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <label className="text-[11px] text-[var(--np-text-muted)]">
+          Report date from
+          <input type="date" value={reportDateFrom} onChange={(event) => setReportDateFrom(event.target.value)} className="mt-1 w-full rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs" />
+        </label>
+        <label className="text-[11px] text-[var(--np-text-muted)]">
+          Report date to
+          <input type="date" value={reportDateTo} onChange={(event) => setReportDateTo(event.target.value)} className="mt-1 w-full rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs" />
+        </label>
+        <label className="text-[11px] text-[var(--np-text-muted)]">
+          Upload date from
+          <input type="date" value={uploadDateFrom} onChange={(event) => setUploadDateFrom(event.target.value)} className="mt-1 w-full rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs" />
+        </label>
+        <label className="text-[11px] text-[var(--np-text-muted)]">
+          Upload date to
+          <input type="date" value={uploadDateTo} onChange={(event) => setUploadDateTo(event.target.value)} className="mt-1 w-full rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-3 py-2 text-xs" />
+        </label>
+      </div>
 
       {loading ? (
-        <SkeletonCard lines={6} />
+        <Card><p className="text-sm text-[var(--np-text-muted)]">Loading document library…</p></Card>
       ) : (
-        /* Reference 3 Layout: Professional Left Sidebar + Main Clinical Workspace */
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-          {/* LEFT SIDEBAR: Document Selection + 3D Laser Scan Preview */}
-          <aside className="space-y-4 lg:col-span-3">
-            <Card className="p-4">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--np-border)]">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[var(--np-text-muted)]">
-                  Document Vault ({docs.length})
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setScanning(true);
-                    window.setTimeout(() => setScanning(false), 1800);
-                  }}
-                  className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0B5F5B] hover:underline"
-                >
-                  <ScanLine className="h-3 w-3" aria-hidden="true" />
-                  Rescan
-                </button>
-              </div>
-              <div className="mt-3 space-y-2">
-                {docs.map((d) => {
-                  const active = currentDoc?.documentId === d.documentId;
-                  return (
-                    <button
-                      key={d.documentId}
-                      type="button"
-                      onClick={() => setSelectedId(d.documentId)}
-                      className={`w-full rounded-2xl border p-3 text-left transition ${
-                        active
-                          ? "border-[#23AFA5] bg-[#E3F5F3]/90 text-[#082F35] shadow-sm"
-                          : "border-[var(--np-border)] bg-[var(--np-surface-solid)] hover:border-[#23AFA5]/50"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 truncate text-xs font-bold">
-                          <FileText className="h-3.5 w-3.5 shrink-0 text-[#23AFA5]" aria-hidden="true" />
-                          <span className="truncate">{d.fileName}</span>
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex items-center justify-between text-[10px] opacity-80">
-                        <span className="font-semibold uppercase">{d.type}</span>
-                        <span>OCR {Math.round(d.fieldConfidence * 100)}%</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </Card>
-
-            <div className="overflow-hidden rounded-3xl border border-[#42C9BA]/25 bg-[#082F35] p-2 shadow-lg">
-              <MedicalScanViewer
-                scanning={scanning}
-                docLabel={currentDoc?.fileName ?? "No document"}
-              />
-            </div>
-
-            <div className="rounded-2xl border border-[#ECCE93] bg-[#FDF4E3] p-3 text-[11px] font-semibold text-[#8A5608]">
-              SYNTHETIC DEMONSTRATION DATA - NOT A REAL PATIENT REPORT.
-            </div>
+          <aside className="space-y-2 lg:col-span-4">
+            {documents.length === 0 ? (
+              <Card><p className="text-sm text-[var(--np-text-muted)]">No documents match this view.</p></Card>
+            ) : documents.map((document) => (
+              <button key={document.id} type="button" onClick={() => selectDocument(document)}
+                className={`w-full rounded-2xl border p-3 text-left ${selectedId === document.id ? "border-[#23AFA5] bg-[#E3F5F3]" : "border-[var(--np-border)] bg-[var(--np-surface-solid)]"}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0"><p className="flex items-center gap-1.5 truncate text-xs font-bold"><FileText className="h-4 w-4 shrink-0 text-[#0B5F5B]" />{document.documentName}</p><p className="mt-1 text-[11px] text-[var(--np-text-muted)]">{document.category}</p></div>
+                  <StatusChip label={document.status} tone={document.status === "QUEUED" ? "amber" : "teal"} />
+                </div>
+              </button>
+            ))}
           </aside>
 
-          {/* MAIN WORKSPACE: Metrics, 2D Reference-Range Charts, Raw Table, Summary */}
-          {currentDoc && (
-            <div className="space-y-5 lg:col-span-9">
-              {/* Top Metrics Strip */}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <MetricCard
-                  accent="teal"
-                  label="OCR Confidence"
-                  value={`${Math.round(currentDoc.fieldConfidence * 100)}%`}
-                  sublabel={`${currentDoc.pageCount} page(s)`}
-                />
-                <MetricCard
-                  accent="sky"
-                  label="Extracted Fields"
-                  value={String(currentDoc.extractedFields.length)}
-                  sublabel={`Type: ${currentDoc.type}`}
-                />
-                <MetricCard
-                  accent={abnormalCount > 0 ? "amber" : "aqua"}
-                  label="Out of Ref Range"
-                  value={String(abnormalCount)}
-                  sublabel={rangeItems.length > 0 ? `of ${rangeItems.length} ranged` : "No ref ranges"}
-                />
-                <MetricCard
-                  accent="teal"
-                  label="Status"
-                  value={currentDoc.status === "needs_review" ? "Review" : "Ready"}
-                  sublabel={formatShortDate(currentDoc.uploadedAt)}
-                />
-              </div>
-
-              {/* Exact 2D Clinical Parameter Range Comparison (Reference 3) */}
-              {rangeItems.length > 0 && (
-                <DataVisualizationCard
-                  title="Blood & Lab Parameters Range Comparison (Exact 2D)"
-                  subtitle="Low (coral) · Supplied reference range (teal) · High (amber). Visualization does not establish a diagnosis."
-                  badge={<StatusChip label="Exact Reference Ranges" tone="teal" />}
-                >
-                  <div className="space-y-3">
-                    {rangeItems.map(({ field, parsed }) => (
-                      <ClinicalRangeBar
-                        key={field.key}
-                        name={field.label}
-                        value={parsed.val}
-                        unit={field.unit ?? ""}
-                        low={parsed.low}
-                        high={parsed.high}
-                        status={parsed.status}
-                      />
-                    ))}
+          <main className="space-y-4 lg:col-span-8">
+            {!selected ? <Card><p className="text-sm text-[var(--np-text-muted)]">Select a document to preview and manage it.</p></Card> : (
+              <>
+                <Card>
+                  {selected.mimeType === "application/pdf" ? (
+                    <iframe title={selected.documentName} src={`/api/documents/${selected.id}/file`} className="h-[520px] w-full rounded-xl border border-[var(--np-border)] bg-white" />
+                  ) : (
+                    <div className="relative flex min-h-96 items-center justify-center overflow-auto rounded-xl border border-[var(--np-border)] bg-[#111827]">
+                      <div className="absolute left-3 top-3 z-10 flex gap-2 rounded-lg bg-white/95 p-1.5">
+                        <button type="button" onClick={() => setImageZoom((value) => Math.max(25, value - 25))} className="rounded px-2 py-1 text-xs font-bold">−</button>
+                        <span className="px-1 py-1 text-xs font-bold">{imageZoom}%</span>
+                        <button type="button" onClick={() => setImageZoom((value) => Math.min(300, value + 25))} className="rounded px-2 py-1 text-xs font-bold">+</button>
+                        <button type="button" onClick={() => setImageRotation((value) => (value + 90) % 360)} className="rounded px-2 py-1 text-xs font-bold">Rotate</button>
+                        <button type="button" onClick={async (event) => {
+                          const container = event.currentTarget.closest("div.relative");
+                          if (container && document.fullscreenEnabled) await container.requestFullscreen();
+                        }} className="rounded px-2 py-1 text-xs font-bold">Fit/fullscreen</button>
+                      </div>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/api/documents/${selected.id}/file`} alt={selected.documentName} style={{ transform: `scale(${imageZoom / 100}) rotate(${imageRotation}deg)` }} className="max-h-[520px] max-w-full object-contain transition-transform" />
+                    </div>
+                  )}
+                </Card>
+                <Card>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h2 className="text-lg font-extrabold">{selected.documentName}</h2>
+                      <p className="mt-1 text-xs text-[var(--np-text-muted)]">{selected.category} · {selected.format} · {Math.round(selected.fileSizeBytes / 1024)} KB</p>
+                      <p className="mt-1 text-xs text-[var(--np-text-muted)]">Uploaded {new Date(selected.uploadedAt).toLocaleString()}</p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <a href={`/api/documents/${selected.id}/file`} download={selected.originalFileName} className="inline-flex items-center gap-1 rounded-lg border border-[var(--np-border)] px-3 py-2 text-xs font-bold"><Download className="h-3.5 w-3.5" />Download</a>
+                      <button type="button" onClick={() => setEditing((value) => !value)} className="rounded-lg border border-[var(--np-border)] px-3 py-2 text-xs font-bold">Edit metadata</button>
+                      <button type="button" onClick={() => void retryProcessing()} className="rounded-lg border border-[var(--np-border)] px-3 py-2 text-xs font-bold">Retry processing</button>
+                      <button type="button" onClick={() => void deleteDocument()} className="inline-flex items-center gap-1 rounded-lg border border-[#EAB6BC] bg-[#FDEDEF] px-3 py-2 text-xs font-bold text-[#A62D38]"><Trash2 className="h-3.5 w-3.5" />Delete</button>
+                    </div>
                   </div>
-                </DataVisualizationCard>
-              )}
 
-              {/* Structured Raw Extracted Data Table + Inline Edit */}
-              <DataVisualizationCard
-                title={`Raw Extracted Data — ${currentDoc.fileName}`}
-                subtitle={`Redaction: ${currentDoc.redactionStatus} · Original file: ${currentDoc.originalFileAvailable ? "Preserved (immutable)" : "Unavailable"}`}
-                badge={
-                  <div className="flex items-center gap-2">
-                    <select
-                      aria-label="Correct document classification"
-                      value={currentDoc.type}
-                      onChange={(e) =>
-                        void changeDocType(currentDoc.documentId, e.target.value as DocumentJob["type"])
-                      }
-                      className="rounded-lg border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-2.5 py-1 text-xs font-semibold"
-                    >
-                      <option value="report">Report</option>
-                      <option value="prescription">Prescription</option>
-                      <option value="quotation">Quotation</option>
-                      <option value="invoice">Invoice</option>
-                      <option value="other">Other</option>
-                    </select>
-                    <button
-                      type="button"
-                      onClick={() => void deleteDocument(currentDoc.documentId)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#EAB6BC] bg-[#FDEDEF] px-2.5 py-1 text-xs font-semibold text-[#A62D38]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      Delete
-                    </button>
+                  {editing ? (
+                    <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <input value={metadata.documentName} onChange={(event) => setMetadata((value) => ({ ...value, documentName: event.target.value }))} placeholder="Document name" className="rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs" />
+                      <select value={metadata.category} onChange={(event) => setMetadata((value) => ({ ...value, category: event.target.value }))} className="rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs">{MEDICAL_DOCUMENT_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select>
+                      <input type="date" value={metadata.reportDate} onChange={(event) => setMetadata((value) => ({ ...value, reportDate: event.target.value }))} className="rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs" />
+                      <input value={metadata.healthcareProvider} onChange={(event) => setMetadata((value) => ({ ...value, healthcareProvider: event.target.value }))} placeholder="Hospital or laboratory" className="rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs" />
+                      <input value={metadata.doctorName} onChange={(event) => setMetadata((value) => ({ ...value, doctorName: event.target.value }))} placeholder="Doctor name" className="rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs" />
+                      <textarea value={metadata.notes} onChange={(event) => setMetadata((value) => ({ ...value, notes: event.target.value }))} placeholder="Notes" className="min-h-20 rounded-xl border border-[var(--np-border)] px-3 py-2 text-xs md:col-span-2" />
+                      <button type="button" onClick={() => void saveMetadata()} className="cf-gradient-btn rounded-xl px-4 py-2 text-xs font-bold md:w-fit">Save changes</button>
+                    </div>
+                  ) : (
+                    <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
+                      <div><dt className="text-[var(--np-text-muted)]">Report date</dt><dd className="mt-1 font-semibold">{selected.reportDate ?? "Not provided"}</dd></div>
+                      <div><dt className="text-[var(--np-text-muted)]">Provider</dt><dd className="mt-1 font-semibold">{selected.healthcareProvider ?? "Not provided"}</dd></div>
+                      <div><dt className="text-[var(--np-text-muted)]">Doctor</dt><dd className="mt-1 font-semibold">{selected.doctorName ?? "Not provided"}</dd></div>
+                      <div><dt className="text-[var(--np-text-muted)]">Verification</dt><dd className="mt-1 font-semibold">{selected.verificationStatus}</dd></div>
+                      <div className="sm:col-span-2"><dt className="text-[var(--np-text-muted)]">Notes</dt><dd className="mt-1 font-semibold">{selected.notes || "No notes"}</dd></div>
+                    </dl>
+                  )}
+                  <div className="mt-4 rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-warm)] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-extrabold">Medical Analysis</h3>
+                        <p className="mt-1 text-xs text-[var(--np-text-muted)]">
+                          {extraction ? `${extraction.status} · ${extraction.fields.length} structured field(s) · ${extraction.pages.length} page(s)` : "Awaiting OCR. No extracted findings are fabricated."}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-2 text-[11px] font-semibold">
+                          <input type="checkbox" checked={allowExternalAi} onChange={(event) => setAllowExternalAi(event.target.checked)} />
+                          Authorized Gemini Vision
+                        </label>
+                        <button type="button" disabled={processing} onClick={() => void processDocument()} className="cf-gradient-btn rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-60">
+                          {processing ? "Processing…" : "Process OCR"}
+                        </button>
+                      </div>
+                    </div>
+                    {extraction && (
+                      <div className="mt-3 space-y-2">
+                        {extraction.pages.map((page) => (
+                          <div key={page.pageNumber} className="flex items-center justify-between rounded-lg border border-[var(--np-border)] bg-white px-3 py-2 text-[11px]">
+                            <span>Page {page.pageNumber}</span>
+                            <span className="font-bold">{page.qualityStatus} · {page.engineName}</span>
+                          </div>
+                        ))}
+                        {extraction.fields.length === 0 ? (
+                          <p className="text-xs text-[var(--np-text-muted)]">No structured parameters were extracted. Review the original or retry with external AI enabled.</p>
+                        ) : (
+                          <div className="overflow-x-auto">
+                            <table className="w-full min-w-[620px] text-left text-xs">
+                              <thead><tr className="border-b border-[var(--np-border)]"><th className="py-2">Parameter</th><th>Value</th><th>Unit</th><th>Reference</th><th>Page</th><th>Review</th></tr></thead>
+                              <tbody>
+                                {extraction.fields.map((field) => (
+                                  <tr key={`${field.fieldKey}-${field.sourcePage}-${field.rawValue}`} className="border-b border-[var(--np-border)]">
+                                    <td className="py-2 pr-2 font-semibold">{field.fieldName}</td>
+                                    <td className="pr-2">{field.rawValue}</td>
+                                    <td className="pr-2">{field.unit ?? "—"}</td>
+                                    <td className="pr-2">{field.referenceRange ?? "—"}</td>
+                                    <td>{field.sourcePage}</td>
+                                    <td>
+                                      <button type="button" onClick={() => setCorrection({ fieldKey: field.fieldKey, rawValue: field.rawValue, unit: field.unit ?? "", referenceRange: field.referenceRange ?? "" })} className="text-[#0B5F5B] underline">
+                                        {field.manualReviewStatus}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        {correction && (
+                          <div className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--np-border)] bg-white p-3 md:grid-cols-4">
+                            <input value={correction.rawValue} onChange={(event) => setCorrection((value) => value ? { ...value, rawValue: event.target.value } : value)} aria-label="Corrected value" className="rounded-lg border border-[var(--np-border)] px-2 py-1.5" />
+                            <input value={correction.unit} onChange={(event) => setCorrection((value) => value ? { ...value, unit: event.target.value } : value)} aria-label="Corrected unit" placeholder="Unit" className="rounded-lg border border-[var(--np-border)] px-2 py-1.5" />
+                            <input value={correction.referenceRange} onChange={(event) => setCorrection((value) => value ? { ...value, referenceRange: event.target.value } : value)} aria-label="Corrected reference range" placeholder="Reference range" className="rounded-lg border border-[var(--np-border)] px-2 py-1.5" />
+                            <button type="button" onClick={() => void saveFieldCorrection()} className="rounded-lg bg-[#0B5F5B] px-3 py-1.5 font-bold text-white">Save correction</button>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
-                }
-              >
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[540px] text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-[var(--np-border)] text-[11px] uppercase tracking-wider text-[var(--np-text-muted)]">
-                        <th className="py-2 pr-3">Parameter</th>
-                        <th className="py-2 pr-3">Value</th>
-                        <th className="py-2 pr-3">Unit</th>
-                        <th className="py-2 pr-3">Ref Range</th>
-                        <th className="py-2 pr-3">Status</th>
-                        <th className="py-2 pr-3">Confidence</th>
-                        <th className="py-2 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--np-border)]">
-                      {currentDoc.extractedFields.map((f) => {
-                        const parsed = parseRangeParameter(f.value, f.referenceRange);
-                        const isEditing = editingFieldKey === f.key;
-                        return (
-                          <tr key={f.key} className="hover:bg-[var(--np-surface-warm)]/60">
-                            <td className="py-2.5 pr-3 font-semibold">{f.label}</td>
-                            <td className="py-2.5 pr-3 tabular-nums font-bold">
-                              {isEditing ? (
-                                <input
-                                  type="text"
-                                  value={editingVal}
-                                  onChange={(e) => setEditingVal(e.target.value)}
-                                  aria-label={`Edit ${f.label}`}
-                                  className="w-28 rounded-lg border border-[#23AFA5] bg-white px-2 py-1 text-xs text-[#082F35]"
-                                />
-                              ) : (
-                                f.value
-                              )}
-                            </td>
-                            <td className="py-2.5 pr-3 text-[var(--np-text-muted)]">{f.unit ?? "—"}</td>
-                            <td className="py-2.5 pr-3 text-[var(--np-text-muted)]">
-                              {f.referenceRange ?? "—"}
-                            </td>
-                            <td className="py-2.5 pr-3">
-                              {parsed ? (
-                                <MedicalStatusIndicator status={parsed.status} />
-                              ) : (
-                                <MedicalStatusIndicator
-                                  status={f.confidence < 0.85 ? "pending" : "verified"}
-                                  label={f.confidence < 0.85 ? "Verify" : "Extracted"}
-                                />
-                              )}
-                            </td>
-                            <td className="py-2.5 pr-3 tabular-nums">
-                              {Math.round(f.confidence * 100)}% (P{f.sourcePage})
-                            </td>
-                            <td className="py-2.5 text-right">
-                              {isEditing ? (
-                                <div className="inline-flex gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => void saveCorrection(currentDoc.documentId, f.key)}
-                                    className="rounded-lg bg-[#23AFA5] px-2.5 py-1 font-bold text-white"
-                                  >
-                                    Save
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingFieldKey(null)}
-                                    className="rounded-lg border border-[var(--np-border)] px-2 py-1"
-                                  >
-                                    Cancel
-                                  </button>
-                                </div>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingFieldKey(f.key);
-                                    setEditingVal(f.value);
-                                  }}
-                                  className="font-bold text-[#0F6F6A] hover:underline"
-                                >
-                                  Edit
-                                </button>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-                <p className="mt-3 rounded-xl bg-[var(--np-surface-warm)] p-3 text-[11px] text-[var(--np-text-muted)]">
-                  <strong>Data Retention:</strong> {currentDoc.retentionDisclosure}
-                </p>
-              </DataVisualizationCard>
-
-              {/* AI-Generated Patient-Friendly Summary (Clearly separated from raw values) */}
-              {currentDoc.summary && (
-                <DataVisualizationCard
-                  title="AI-Assisted Patient-Friendly Summary"
-                  subtitle="Separated from raw extracted lab data — always confirm with a qualified doctor."
-                  badge={
-                    <StatusChip
-                      label="Navigation Support — Not Diagnosis"
-                      tone="sage"
-                      icon={<Activity className="h-3.5 w-3.5" aria-hidden="true" />}
-                    />
-                  }
-                >
-                  <p className="text-sm leading-relaxed">{currentDoc.summary.patientFriendlySummary}</p>
-                  <p className="mt-2 text-xs text-[var(--np-text-muted)]">
-                    <strong>General terminology note:</strong> {currentDoc.summary.generalExplanation}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[var(--np-text-muted)]">
-                    Reference: {currentDoc.summary.referenceSource}
-                  </p>
-                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-[#ECCE93] bg-[#FDF4E3] p-3 text-xs text-[#8A5608]">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>{currentDoc.summary.disclaimer}</span>
-                  </div>
-                </DataVisualizationCard>
-              )}
-            </div>
-          )}
+                </Card>
+              </>
+            )}
+          </main>
         </div>
       )}
     </div>
