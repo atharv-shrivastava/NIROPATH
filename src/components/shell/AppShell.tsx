@@ -45,6 +45,7 @@ function getPatientNavLinks(links: ReturnType<typeof getStrings>["nav"]["links"]
     { href: "/compare", label: links.compare, icon: Scale },
     { href: "/care-plan", label: links.carePlan, icon: Activity },
     { href: "/records", label: links.records, icon: FileText },
+    { href: "/share-history", label: "Share History (QR)", icon: ShieldAlert },
     { href: "/guardian", label: links.guardian, icon: ShieldAlert },
     { href: "/appointments", label: links.appointments, icon: Calendar },
     { href: "/business", label: links.business, icon: FileText },
@@ -65,11 +66,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     toggleAppTheme();
   };
 
-  // Dedicated standalone shells: Unified /login, Admin Control Centre, and Partner Hub
+  // Dedicated standalone shells: Unified /login, Admin Control Centre, Partner Hub, and Doctor QR Shared Viewer
   if (
     pathname === "/login" ||
     pathname.startsWith("/admin/dashboard") ||
-    pathname.startsWith("/partner/dashboard")
+    pathname.startsWith("/partner/dashboard") ||
+    pathname.startsWith("/shared-records/")
   ) {
     return <>{children}</>;
   }

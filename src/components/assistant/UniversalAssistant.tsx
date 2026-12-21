@@ -31,6 +31,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { setAppTheme } from "@/lib/theme";
 import { useSession } from "@/components/providers/SessionProvider";
 import { trackEvent } from "@/lib/analytics-client";
 import type {
@@ -41,7 +42,15 @@ import type {
 import { formatINR } from "@/lib/format";
 import { getStrings } from "@/lib/i18n";
 import type { AppLanguage, ProviderCard } from "@/lib/types";
-import { detectMessageLanguage } from "@/lib/gemini/client";
+import {
+  detectMessageLanguage,
+  resolveSpokenResponsePolicy,
+  shouldSpeakForInput,
+} from "@/lib/gemini/client";
+import {
+  GeminiLiveClient,
+  type LiveToolBridgeResult,
+} from "@/lib/gemini/live-client";
 import { wordToVisemes, type VisemeId } from "@/lib/visemes";
 import { HealthMapView } from "@/components/healthmap/HealthMapView";
 import { AmountDisplay, ErrorBanner, StatusChip } from "@/components/ui/Primitives";
@@ -55,6 +64,14 @@ interface ChatTurn {
   text: string;
   speechText?: string;
   mood?: string;
+  isLive?: boolean;
+  streaming?: boolean;
+  liveToolName?: string;
+  liveConfirmation?: {
+    toolName: string;
+    summary: string;
+    payload: unknown;
+  };
   response?: AssistantResponsePayload;
   receipt?: { objectId: string; message: string; deepLink?: string };
 }
@@ -101,6 +118,8 @@ function createUserTurn(language: AppLanguage, text: string): ChatTurn {
 }
 
 const MAX_AUDIO_CACHE = 12;
+/** Automatic silence delay before finalizing & submitting a continuous voice transcript. */
+export const VOICE_AUTO_SEND_DELAY_MS = 2000;
 
 export function UniversalAssistant({
   variant = "page",
@@ -169,6 +188,11 @@ export function UniversalAssistant({
 
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const levelTimerRef = useRef<number | null>(null);
+  const autoSendTimerRef = useRef<number | null>(null);
+  const autoSendCountdownRef = useRef<number | null>(null);
+  const latestTranscriptRef = useRef<string>("");
+  const lastAutoSubmittedRef = useRef<string>("");
+  const [autoSendSecLeft, setAutoSendSecLeft] = useState<number | null>(null);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -176,13 +200,288 @@ export function UniversalAssistant({
   const rafSyncRef = useRef<number | null>(null);
   const ttsAbortRef = useRef<AbortController | null>(null);
   const audioCacheRef = useRef<Map<string, Blob>>(new Map());
+  const liveClientRef = useRef<GeminiLiveClient | null>(null);
+  const liveActiveTurnIdRef = useRef<string | null>(null);
+  const liveUserTurnIdRef = useRef<string | null>(null);
+  const liveOutputBufferRef = useRef<string>("");
+  const liveLastUserLangRef = useRef<AppLanguage>(lang);
+  const [liveStatus, setLiveStatus] = useState<"idle" | "connecting" | "connected" | "fallback" | "error">("idle");
+  const [liveMicActive, setLiveMicActive] = useState(false);
+  const liveMicActiveRef = useRef(false);
+  const [audioProgress, setAudioProgress] = useState<{ currentSec: number; totalSec: number }>({
+    currentSec: 0,
+    totalSec: 0,
+  });
+  const spokenPolicy = resolveSpokenResponsePolicy(session?.spokenResponseMode);
+
   const lastSpokenRef = useRef<{
     displayText: string;
     speechText: string;
     language: AppLanguage;
     mood?: string;
+    source?: "live" | "tts";
   } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  const applyLiveToolResult = (res: LiveToolBridgeResult) => {
+    const targetTurnId = liveActiveTurnIdRef.current;
+    if (res.uiAction) {
+      if (res.uiAction.type === "set_theme" && (res.uiAction.value === "dark" || res.uiAction.value === "light")) {
+        setAppTheme(res.uiAction.value);
+      } else if (
+        res.uiAction.type === "set_language" &&
+        (res.uiAction.value === "en" || res.uiAction.value === "hi" || res.uiAction.value === "hinglish")
+      ) {
+        void updateSession({ language: res.uiAction.value });
+      } else if (res.uiAction.type === "navigate" && res.uiAction.value.startsWith("/")) {
+        router.push(res.uiAction.value);
+      }
+    }
+
+    if (res.uiPayloadKey === "providers" && Array.isArray(res.uiPayloadValue)) {
+      const providers = res.uiPayloadValue as ProviderCard[];
+      setLastMapProviderIds(providers.map((p) => p.providerId));
+      if (providers[0]) setSelectedMapProviderId(providers[0].providerId);
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === targetTurnId
+            ? {
+                ...t,
+                liveToolName: res.toolName,
+                response: {
+                  replyId: t.id,
+                  language: t.language,
+                  responseType: "search_results",
+                  text: t.text,
+                  captions: t.text ? [t.text] : [],
+                  highlightedModules: ["discover"],
+                  action: {
+                    actionId: res.callId || `live-${Date.now()}`,
+                    toolName: res.toolName,
+                    summary: `${providers.length} healthcare facilities found`,
+                    status: res.ok ? "success" : "failed",
+                    riskLevel: "read_only",
+                    permissionState: res.blocked ? "denied" : "granted",
+                    confirmationRequired: false,
+                    dataDisclosure: "Public directory lookup",
+                    irreversibleEffects: "None",
+                  },
+                  data: {
+                    providers,
+                    showHealthMap: true,
+                  },
+                },
+              }
+            : t
+        )
+      );
+      setExpandedMap((prev) =>
+        prev
+          ? {
+              providers,
+              selectedId: providers[0]?.providerId,
+              title: `${providers.length} healthcare facilities found`,
+            }
+          : null
+      );
+    }
+
+    if (res.confirmationPreview && targetTurnId) {
+      setAvatarState("confirmation");
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === targetTurnId
+            ? {
+                ...t,
+                liveToolName: res.toolName,
+                liveConfirmation: res.confirmationPreview,
+              }
+            : t
+        )
+      );
+    } else if (targetTurnId) {
+      setTurns((prev) =>
+        prev.map((t) => (t.id === targetTurnId ? { ...t, liveToolName: res.toolName } : t))
+      );
+    }
+
+    setToolStatus(null);
+    void trackEvent({
+      name: res.ok ? "ai_tool_completed" : "ai_tool_failed",
+      route: "/assistant",
+      role: session?.role,
+      meta: { tool: res.toolName, status: res.ok ? "success" : "failed", mode: "live" },
+    });
+  };
+
+  const getOrCreateLiveClient = () => {
+    if (!liveClientRef.current) {
+      liveClientRef.current = new GeminiLiveClient({
+        onConnectionState: (state) => {
+          if (state === "connecting") setLiveStatus("connecting");
+          else if (state === "connected") setLiveStatus("connected");
+          else if (state === "error") setLiveStatus("error");
+          else if (state === "closed") {
+            liveMicActiveRef.current = false;
+            setLiveMicActive(false);
+            setListening(false);
+            setLiveStatus((prev) => (prev === "fallback" ? "fallback" : "idle"));
+          }
+        },
+        onInputTranscript: (text, isFinal) => {
+          const clean = text.trim();
+          if (!clean) return;
+          setDraftTranscript(isFinal ? "" : clean);
+          const detected = detectMessageLanguage(clean, session?.language ?? "en");
+          liveLastUserLangRef.current = detected;
+          if (!liveUserTurnIdRef.current) {
+            const newId = makeTurnId("live-user");
+            liveUserTurnIdRef.current = newId;
+            setTurns((prev) => [
+              ...prev,
+              {
+                id: newId,
+                speaker: "user",
+                timestamp: new Date().toISOString(),
+                language: detected,
+                text: clean,
+                isLive: true,
+              },
+            ]);
+          } else {
+            const uid = liveUserTurnIdRef.current;
+            setTurns((prev) =>
+              prev.map((t) => (t.id === uid ? { ...t, text: clean, language: detected } : t))
+            );
+          }
+          if (isFinal) {
+            liveUserTurnIdRef.current = null;
+          }
+        },
+        onOutputTranscript: (_delta, fullText) => {
+          liveOutputBufferRef.current = fullText;
+          setActiveCaption(fullText);
+          const detected = detectMessageLanguage(fullText, liveLastUserLangRef.current);
+          if (!liveActiveTurnIdRef.current) {
+            const newId = makeTurnId("live-assistant");
+            liveActiveTurnIdRef.current = newId;
+            setTurns((prev) => [
+              ...prev,
+              {
+                id: newId,
+                speaker: "assistant",
+                timestamp: new Date().toISOString(),
+                language: detected,
+                text: fullText,
+                isLive: true,
+                streaming: true,
+              },
+            ]);
+          } else {
+            const aid = liveActiveTurnIdRef.current;
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === aid ? { ...t, text: fullText, language: detected, streaming: true } : t
+              )
+            );
+          }
+        },
+        onSpeakingStart: () => {
+          setSpeechLoading(false);
+          setIsSpeaking(true);
+          setIsPaused(false);
+          setSpeechError(null);
+          setAvatarState("speaking");
+        },
+        onAudioProgress: ({ currentSec, totalSec, rms }) => {
+          setAudioProgress({ currentSec, totalSec });
+          const text = liveOutputBufferRef.current || "";
+          const tokens = text.split(/\s+/).filter(Boolean);
+          if (tokens.length > 0 && totalSec > 0) {
+            const ratio = Math.min(0.999, Math.max(0, currentSec / totalSec));
+            const word = tokens[Math.min(tokens.length - 1, Math.floor(ratio * tokens.length))] ?? "";
+            setActiveToken(word || "—");
+            if (rms < 0.015) {
+              setTargetViseme("neutral");
+            } else {
+              const seq = wordToVisemes(word);
+              const sub = ratio * tokens.length - Math.floor(ratio * tokens.length);
+              let baseViseme: VisemeId = seq[Math.min(seq.length - 1, Math.floor(sub * seq.length))] ?? "slight";
+              if (rms > 0.14 && baseViseme === "slight") baseViseme = "open";
+              else if (rms > 0.22 && (baseViseme === "open" || baseViseme === "slight")) baseViseme = "wide";
+              setTargetViseme(baseViseme);
+            }
+          } else if (rms >= 0.018) {
+            setTargetViseme(rms > 0.18 ? "wide" : rms > 0.09 ? "open" : "slight");
+          } else {
+            setTargetViseme("neutral");
+          }
+        },
+        onSpeakingEnd: () => {
+          setIsSpeaking(false);
+          setIsPaused(false);
+          setTargetViseme("neutral");
+          setActiveToken("—");
+          setAvatarState((prev) =>
+            prev === "emergency" ? "emergency" : liveMicActiveRef.current ? "listening" : "idle"
+          );
+        },
+        onInterrupted: () => {
+          setIsSpeaking(false);
+          setIsPaused(false);
+          setTargetViseme("neutral");
+          setActiveToken("—");
+          setAvatarState("interrupted");
+        },
+        onMicLevel: (level) => {
+          setAudioLevel(level);
+        },
+        onTurnComplete: (finalOutputText) => {
+          const aid = liveActiveTurnIdRef.current;
+          const finalText = (finalOutputText || liveOutputBufferRef.current).trim();
+          const finalLang = detectMessageLanguage(finalText, liveLastUserLangRef.current);
+          if (aid) {
+            setTurns((prev) =>
+              prev.map((t) =>
+                t.id === aid
+                  ? {
+                      ...t,
+                      text: finalText || t.text || "Response completed.",
+                      language: finalLang,
+                      streaming: false,
+                    }
+                  : t
+              )
+            );
+          }
+          if (finalText) {
+            lastSpokenRef.current = {
+              displayText: finalText,
+              speechText: finalText,
+              language: finalLang,
+              source: "live",
+            };
+          }
+          liveActiveTurnIdRef.current = null;
+          liveOutputBufferRef.current = "";
+          setBusy(false);
+          setToolStatus(null);
+          setSpeechLoading(false);
+        },
+        onToolCallStarted: (name) => {
+          setToolStatus(`Running NIROPATH tool: ${name}…`);
+          setAvatarState("thinking");
+        },
+        onToolResult: (res) => {
+          applyLiveToolResult(res);
+        },
+        onError: (msg) => {
+          setSpeechError(`${msg} Falling back to standard text/TTS if needed.`);
+        },
+      });
+    }
+    return liveClientRef.current;
+  };
 
   const cancelLipSyncLoop = () => {
     if (rafSyncRef.current !== null && typeof window !== "undefined") {
@@ -220,10 +519,20 @@ export function UniversalAssistant({
   }, [turns.length, toolStatus, prefersReducedMotion]);
 
   useEffect(() => {
+    liveClientRef.current?.setMuted(isMuted);
+  }, [isMuted]);
+
+  useEffect(() => {
+    liveClientRef.current?.setPlaybackRate(speechRate);
+  }, [speechRate]);
+
+  useEffect(() => {
     const cache = audioCacheRef.current;
     return () => {
       if (levelTimerRef.current) window.clearInterval(levelTimerRef.current);
       ttsAbortRef.current?.abort();
+      liveClientRef.current?.disconnect();
+      liveClientRef.current = null;
       cleanupAudioElement();
       cache.clear();
       try {
@@ -238,10 +547,12 @@ export function UniversalAssistant({
   const stopSpeaking = (interrupted = false) => {
     ttsAbortRef.current?.abort();
     ttsAbortRef.current = null;
+    liveClientRef.current?.clearAudioQueue(interrupted);
     cleanupAudioElement();
     setSpeechLoading(false);
     setIsSpeaking(false);
     setIsPaused(false);
+    setAudioProgress({ currentSec: 0, totalSec: 0 });
     setTargetViseme("neutral");
     setActiveToken("—");
     setAvatarState(interrupted ? "interrupted" : "idle");
@@ -461,7 +772,7 @@ export function UniversalAssistant({
     }
   };
 
-  const startVoiceInput = () => {
+  const startVoiceInput = async () => {
     setVoiceNotice(null);
     if (isSpeaking || speechLoading) {
       stopSpeaking(true);
@@ -473,6 +784,36 @@ export function UniversalAssistant({
       role: session?.role,
       meta: { voiceLang },
     });
+
+    // Primary path: Gemini Live 16kHz PCM streaming with native VAD & barge-in
+    if (
+      spokenPolicy !== "text_only" &&
+      !session?.sharedDeviceMode &&
+      typeof navigator !== "undefined" &&
+      Boolean(navigator.mediaDevices?.getUserMedia)
+    ) {
+      try {
+        const client = getOrCreateLiveClient();
+        const history = turns.slice(-8).map((t) => ({ speaker: t.speaker, text: t.text }));
+        const prefLang = voiceLang === "auto" ? (session?.language ?? "en") : voiceLang;
+        setLiveStatus("connecting");
+        await client.startMicStream(prefLang, history);
+        liveMicActiveRef.current = true;
+        setLiveMicActive(true);
+        setListening(true);
+        setAvatarState("listening");
+        setVoiceNotice(
+          "Gemini Live voice active — speak naturally in Hindi, Hinglish, or English. Native VAD responds with synchronized text + voice."
+        );
+        return;
+      } catch (err) {
+        liveMicActiveRef.current = false;
+        setLiveMicActive(false);
+        setLiveStatus("fallback");
+        const reason = err instanceof Error ? err.message : "Live voice unavailable.";
+        setVoiceNotice(`${reason} Using browser transcription fallback (auto-sends after 2s silence).`);
+      }
+    }
 
     const w = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstanceLike;
@@ -502,18 +843,58 @@ export function UniversalAssistant({
           ? "hi-IN"
           : "en-IN";
       rec.interimResults = true;
-      rec.continuous = false;
+      rec.continuous = true;
+
+      const clearAutoSendTimers = () => {
+        if (autoSendTimerRef.current) {
+          window.clearTimeout(autoSendTimerRef.current);
+          autoSendTimerRef.current = null;
+        }
+        if (autoSendCountdownRef.current) {
+          window.clearInterval(autoSendCountdownRef.current);
+          autoSendCountdownRef.current = null;
+        }
+        setAutoSendSecLeft(null);
+      };
 
       rec.onresult = (ev) => {
         let combined = "";
         for (let i = 0; i < ev.results.length; i += 1) {
           combined += ev.results[i][0].transcript + " ";
         }
-        setDraftTranscript(combined.trim());
-        setInputText(combined.trim());
+        const trimmed = combined.trim();
+        if (!trimmed) return;
+
+        latestTranscriptRef.current = trimmed;
+        setDraftTranscript(trimmed);
+        setInputText(trimmed);
+
+        // Reset 2000ms silence countdown on every new speech result
+        clearAutoSendTimers();
+        const deadline = Date.now() + VOICE_AUTO_SEND_DELAY_MS;
+        setAutoSendSecLeft(Math.ceil(VOICE_AUTO_SEND_DELAY_MS / 1000));
+        autoSendCountdownRef.current = window.setInterval(() => {
+          const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+          setAutoSendSecLeft(left > 0 ? left : null);
+        }, 250);
+
+        autoSendTimerRef.current = window.setTimeout(() => {
+          clearAutoSendTimers();
+          const finalText = latestTranscriptRef.current.trim();
+          if (!finalText || finalText === lastAutoSubmittedRef.current) return;
+          lastAutoSubmittedRef.current = finalText;
+          try {
+            rec.stop();
+          } catch {
+            // ignore
+          }
+          setVoiceNotice(null);
+          void submitQuery(finalText, "voice");
+        }, VOICE_AUTO_SEND_DELAY_MS);
       };
 
       rec.onerror = (ev) => {
+        clearAutoSendTimers();
         setListening(false);
         setAudioLevel(0);
         setAvatarState("error");
@@ -531,6 +912,7 @@ export function UniversalAssistant({
       };
 
       rec.onend = () => {
+        // NOTE: Do NOT submit merely on onend — only the explicit 2000ms silence timer auto-submits!
         setListening(false);
         setAudioLevel(0);
         if (levelTimerRef.current) window.clearInterval(levelTimerRef.current);
@@ -542,10 +924,16 @@ export function UniversalAssistant({
         });
       };
 
+      lastAutoSubmittedRef.current = "";
+      latestTranscriptRef.current = "";
+      clearAutoSendTimers();
       recognitionRef.current = rec;
       rec.start();
       setListening(true);
       setAvatarState("listening");
+      setVoiceNotice(
+        `Listening continuously… speak naturally; message auto-sends after ${VOICE_AUTO_SEND_DELAY_MS / 1000}s of silence.`
+      );
       levelTimerRef.current = window.setInterval(() => {
         setAudioLevel(Math.floor(25 + Math.random() * 65));
       }, 220);
@@ -557,6 +945,20 @@ export function UniversalAssistant({
   };
 
   const stopVoiceInput = () => {
+    if (autoSendTimerRef.current) {
+      window.clearTimeout(autoSendTimerRef.current);
+      autoSendTimerRef.current = null;
+    }
+    if (autoSendCountdownRef.current) {
+      window.clearInterval(autoSendCountdownRef.current);
+      autoSendCountdownRef.current = null;
+    }
+    setAutoSendSecLeft(null);
+    if (liveMicActiveRef.current) {
+      liveClientRef.current?.stopMicStream(true);
+      liveMicActiveRef.current = false;
+      setLiveMicActive(false);
+    }
     try {
       recognitionRef.current?.stop();
     } catch {
@@ -565,7 +967,7 @@ export function UniversalAssistant({
     if (levelTimerRef.current) window.clearInterval(levelTimerRef.current);
     setListening(false);
     setAudioLevel(0);
-    setAvatarState("idle");
+    setAvatarState((prev) => (prev === "speaking" ? "speaking" : "idle"));
   };
 
   const requestUserLocation = () => {
@@ -591,33 +993,89 @@ export function UniversalAssistant({
     );
   };
 
-  const submitQuery = async (overrideText?: string) => {
+  const submitQuery = async (overrideText?: string, inputKind: "text" | "voice" = "text") => {
     const query = (overrideText ?? (draftTranscript || inputText)).trim();
     if (!query || busy) return;
 
     setErrorMsg(null);
+    setSpeechError(null);
     setInputText("");
     setDraftTranscript("");
     if (listening) stopVoiceInput();
+    if (isSpeaking || speechLoading) {
+      stopSpeaking(true);
+    }
 
     const preferredLang: AppLanguage =
       voiceLang === "auto"
         ? detectMessageLanguage(query, session?.language ?? "en")
         : voiceLang;
+    liveLastUserLangRef.current = preferredLang;
 
     const userTurn = createUserTurn(preferredLang, query);
+    const shouldSpeak = shouldSpeakForInput({
+      mode: session?.spokenResponseMode,
+      inputKind,
+      isMuted,
+      sharedDeviceMode: session?.sharedDeviceMode,
+    });
+
     setTurns((prev) => [...prev, userTurn]);
     setBusy(true);
     setAvatarState("thinking");
-    setToolStatus("Understanding request & checking authorized tools…");
+    setToolStatus(
+      shouldSpeak
+        ? "Connecting to Gemini Live (synchronized voice + text)…"
+        : "Understanding request & checking authorized tools…"
+    );
     setActiveAiOperation("Evaluating request…");
 
     void trackEvent({
       name: "assistant_message_submitted",
       route: typeof window !== "undefined" ? window.location.pathname : "/assistant",
       role: session?.role,
-      meta: { lang: preferredLang },
+      meta: { lang: preferredLang, inputKind, shouldSpeak },
     });
+
+    const conversationHistory = turns.slice(-10).map((t) => ({
+      speaker: t.speaker,
+      text: t.text,
+    }));
+
+    // Unified Gemini Live path for BOTH typed and voiced messages when spoken responses are ON
+    if (shouldSpeak) {
+      const placeholderId = makeTurnId("live-assistant");
+      try {
+        liveActiveTurnIdRef.current = placeholderId;
+        liveOutputBufferRef.current = "";
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: placeholderId,
+            speaker: "assistant",
+            timestamp: new Date().toISOString(),
+            language: preferredLang,
+            text: "",
+            isLive: true,
+            streaming: true,
+          },
+        ]);
+        const client = getOrCreateLiveClient();
+        setLiveStatus("connecting");
+        await client.sendText(query, preferredLang, conversationHistory);
+        setLiveStatus("connected");
+        setToolStatus("Gemini Live responding with audio + transcript…");
+        setActiveAiOperation("Live audio + transcript active");
+        return;
+      } catch (err) {
+        liveActiveTurnIdRef.current = null;
+        liveOutputBufferRef.current = "";
+        setTurns((prev) => prev.filter((t) => t.id !== placeholderId));
+        setLiveStatus("fallback");
+        const reason = err instanceof Error ? err.message : "Live session unavailable";
+        setSpeechError(`${reason} Using standard assistant + TTS fallback.`);
+      }
+    }
 
     try {
       const res = await fetch("/api/assistant", {
@@ -627,6 +1085,7 @@ export function UniversalAssistant({
           query,
           preferredLanguage: preferredLang,
           attachedDocumentId: attachedDocId,
+          conversationHistory,
           mapContext: {
             lastFilters: lastMapFilters,
             lastProviderIds: lastMapProviderIds,
@@ -642,7 +1101,26 @@ export function UniversalAssistant({
         return;
       }
 
-      const data = (await res.json()) as AssistantResponsePayload;
+      const data = (await res.json()) as AssistantResponsePayload & {
+        uiActions?: Array<{ type: string; value: string }>;
+        extraPayloads?: Record<string, unknown>;
+      };
+
+      // Execute safe structured UI actions returned by Gemini tool orchestration
+      if (Array.isArray(data.uiActions)) {
+        for (const act of data.uiActions) {
+          if (act.type === "set_theme" && (act.value === "dark" || act.value === "light")) {
+            setAppTheme(act.value);
+          } else if (
+            act.type === "set_language" &&
+            (act.value === "en" || act.value === "hi" || act.value === "hinglish")
+          ) {
+            void updateSession({ language: act.value });
+          } else if (act.type === "navigate" && act.value.startsWith("/")) {
+            router.push(act.value);
+          }
+        }
+      }
       setHighlightedModules(data.highlightedModules);
       setActiveAiOperation(data.action.summary);
 
@@ -689,7 +1167,9 @@ export function UniversalAssistant({
       if (data.emergencyDetected) {
         setAvatarState("emergency");
         setActiveCaption(data.text);
-        void speakResponse(data.text, data.language, data.speechText, "emergency");
+        if (shouldSpeak) {
+          void speakResponse(data.text, data.language, data.speechText, "emergency");
+        }
         void trackEvent({
           name: "emergency_mode_opened",
           route: "/assistant",
@@ -698,13 +1178,19 @@ export function UniversalAssistant({
         });
       } else if (data.action.confirmationRequired) {
         setAvatarState("confirmation");
-        void speakResponse(data.text, data.language, data.speechText, "confirmation");
+        if (shouldSpeak) {
+          void speakResponse(data.text, data.language, data.speechText, "confirmation");
+        }
       } else if (data.action.status === "failed" || data.action.status === "blocked") {
         setAvatarState("concerned");
-        void speakResponse(data.text, data.language, data.speechText, "concerned");
+        if (shouldSpeak) {
+          void speakResponse(data.text, data.language, data.speechText, "concerned");
+        }
       } else {
-        setAvatarState(data.companionMood ?? "explaining");
-        void speakResponse(data.text, data.language, data.speechText, data.companionMood);
+        setAvatarState(shouldSpeak ? data.companionMood ?? "explaining" : "idle");
+        if (shouldSpeak) {
+          void speakResponse(data.text, data.language, data.speechText, data.companionMood);
+        }
       }
     } catch {
       setErrorMsg("Network interruption while calling assistant. Please retry.");
@@ -957,7 +1443,7 @@ export function UniversalAssistant({
             enableTester
           />
 
-          {/* Compact Audio Playback, Speed & Context Strip directly beneath stage */}
+          {/* Compact Audio Playback, Spoken Responses Policy, Progress & Context Strip */}
           <div
             className="border-b px-4 py-2 text-xs"
             style={{
@@ -970,6 +1456,17 @@ export function UniversalAssistant({
                 <button
                   type="button"
                   onClick={() => {
+                    const live = liveClientRef.current;
+                    if (isSpeaking && lastSpokenRef.current?.source !== "tts" && live) {
+                      if (!isPaused) {
+                        void live.pausePlayback();
+                        setIsPaused(true);
+                      } else {
+                        setIsPaused(false);
+                        void live.resumePlayback();
+                      }
+                      return;
+                    }
                     const audio = audioElRef.current;
                     if (audio && !audio.ended) {
                       if (!audio.paused) {
@@ -979,6 +1476,8 @@ export function UniversalAssistant({
                         setIsPaused(false);
                         void audio.play();
                       }
+                    } else if (live?.getLastTurnText()) {
+                      void live.replayLast();
                     } else if (lastSpokenRef.current) {
                       const last = lastSpokenRef.current;
                       void speakResponse(last.displayText, last.language, last.speechText, last.mood);
@@ -986,7 +1485,7 @@ export function UniversalAssistant({
                       void speakResponse(activeCaption, lang);
                     }
                   }}
-                  aria-label={isSpeaking && !isPaused ? "Pause speech" : "Play speech"}
+                  aria-label={isSpeaking && !isPaused ? "Pause speech" : "Play or resume speech"}
                   className="rounded-lg border p-1.5"
                   style={{ borderColor: "var(--np-border)", backgroundColor: "var(--np-bg)" }}
                 >
@@ -1008,7 +1507,15 @@ export function UniversalAssistant({
                 <button
                   type="button"
                   onClick={() => {
-                    if (lastSpokenRef.current) {
+                    const live = liveClientRef.current;
+                    if (lastSpokenRef.current?.source === "live" && live) {
+                      void live.replayLast().then((replayed) => {
+                        if (!replayed && lastSpokenRef.current) {
+                          const last = lastSpokenRef.current;
+                          void speakResponse(last.displayText, last.language, last.speechText, last.mood);
+                        }
+                      });
+                    } else if (lastSpokenRef.current) {
                       const last = lastSpokenRef.current;
                       void speakResponse(last.displayText, last.language, last.speechText, last.mood);
                     } else if (activeCaption) {
@@ -1052,8 +1559,51 @@ export function UniversalAssistant({
                     setSpeechRate(nextRate);
                     if (audioElRef.current) audioElRef.current.playbackRate = nextRate;
                   }}
-                  className="w-20 accent-[#0F4C45]"
+                  className="w-16 accent-[#0F4C45]"
                 />
+                <label className="sr-only" htmlFor="spoken-responses-select">
+                  Spoken Responses
+                </label>
+                <select
+                  id="spoken-responses-select"
+                  value={spokenPolicy}
+                  onChange={(e) => {
+                    const val = e.target.value as "always" | "voice_only" | "text_only";
+                    if (val === "text_only") stopSpeaking(false);
+                    void updateSession({ spokenResponseMode: val });
+                  }}
+                  title="Spoken Responses setting"
+                  className="rounded-lg border px-2 py-1 text-[11px] font-semibold"
+                  style={{
+                    borderColor: "var(--np-border)",
+                    backgroundColor: "var(--np-bg)",
+                    color: "var(--np-text)",
+                  }}
+                >
+                  <option value="always">Spoken: Always ON</option>
+                  <option value="voice_only">Spoken: Voice input only</option>
+                  <option value="text_only">Spoken: Text only</option>
+                </select>
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    borderColor: "var(--np-border)",
+                    backgroundColor:
+                      liveStatus === "connected" ? "var(--np-primary-soft)" : "var(--np-bg)",
+                    color:
+                      liveStatus === "connected" ? "var(--np-primary)" : "var(--np-text-muted)",
+                  }}
+                >
+                  {liveStatus === "connected"
+                    ? "Gemini Live"
+                    : liveStatus === "connecting"
+                    ? "Connecting…"
+                    : liveStatus === "fallback"
+                    ? "TTS Fallback"
+                    : spokenPolicy === "text_only"
+                    ? "Text Only"
+                    : "Live Ready"}
+                </span>
                 {speechLoading && (
                   <span className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: "var(--np-primary)" }}>
                     <Sparkles className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -1098,6 +1648,44 @@ export function UniversalAssistant({
                 )}
               </div>
             </div>
+
+            {(isSpeaking || audioProgress.totalSec > 0) && (
+              <div className="mx-auto mt-2 flex max-w-3xl items-center gap-2 text-[10px]" style={{ color: "var(--np-text-muted)" }}>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DCE6E4]">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{
+                      width: `${
+                        audioProgress.totalSec > 0
+                          ? Math.min(100, Math.round((audioProgress.currentSec / audioProgress.totalSec) * 100))
+                          : 0
+                      }%`,
+                      backgroundColor: "var(--np-primary)",
+                    }}
+                  />
+                </div>
+                <span className="font-mono tabular-nums">
+                  {audioProgress.currentSec.toFixed(1)}s / {audioProgress.totalSec.toFixed(1)}s
+                </span>
+              </div>
+            )}
+
+            {isSpeaking && activeCaption && (
+              <p
+                className="mx-auto mt-1.5 max-w-3xl truncate rounded-lg border px-2.5 py-1 text-[11px]"
+                style={{
+                  borderColor: "var(--np-border)",
+                  backgroundColor: "var(--np-bg)",
+                  color: "var(--np-text)",
+                }}
+                aria-live="polite"
+              >
+                <strong className="mr-1.5" style={{ color: "var(--np-primary)" }}>
+                  Live Caption:
+                </strong>
+                {activeCaption}
+              </p>
+            )}
 
             {session?.sharedDeviceMode && (
               <p className="mx-auto mt-1.5 max-w-3xl rounded-lg bg-[#FDF5E7] px-2.5 py-1 text-[11px] text-[#855207]">
@@ -1247,6 +1835,7 @@ export function UniversalAssistant({
               >
                 <span className="font-bold uppercase tracking-wide">
                   {turn.speaker === "user" ? "You" : "NIROPATH Bot"} · {turnLang.toUpperCase()}
+                  {turn.isLive ? " · LIVE" : ""}
                 </span>
                 <div className="flex items-center gap-2">
                   {turn.speaker === "assistant" && (
@@ -1276,7 +1865,42 @@ export function UniversalAssistant({
                 </p>
               )}
 
-              <p className="leading-relaxed">{turnText}</p>
+              <p className="leading-relaxed">
+                {turnText || (turn.streaming ? "Listening & responding with voice + text…" : "")}
+                {turn.streaming && (
+                  <span
+                    className="ml-1 inline-block h-3 w-1.5 animate-pulse rounded-sm align-middle"
+                    style={{ backgroundColor: "var(--np-primary)" }}
+                    aria-hidden="true"
+                  />
+                )}
+              </p>
+
+              {turn.liveToolName && !turn.response && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <StatusChip label={`Live Tool: ${turn.liveToolName}`} tone="teal" />
+                </div>
+              )}
+
+              {turn.liveConfirmation && !turn.receipt && (
+                <div className="mt-3 rounded-xl border border-[#E8CC99] bg-[#FDF5E6] p-3 text-xs text-[#142321]">
+                  <p className="font-bold">Confirmation Required ({turn.liveConfirmation.toolName})</p>
+                  <p className="mt-1 text-[#4A5E5A]">{turn.liveConfirmation.summary}</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void confirmAction(
+                        turn.id,
+                        turn.liveConfirmation!.toolName,
+                        turn.liveConfirmation!.payload
+                      )
+                    }
+                    className="mt-2 rounded-lg bg-[#0F4C45] px-3 py-1.5 text-xs font-semibold text-white"
+                  >
+                    {strings.assistant.confirmAction}
+                  </button>
+                </div>
+              )}
 
               {turn.response && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -1577,7 +2201,15 @@ export function UniversalAssistant({
             >
               <div className="flex items-center gap-2 text-xs font-semibold" style={{ color: "var(--np-primary)" }}>
                 <Mic className="h-4 w-4" aria-hidden="true" />
-                <span>{listening ? `Listening (${audioLevel}%)` : "Edit voice transcript:"}</span>
+                <span>
+                  {listening
+                    ? liveMicActive
+                      ? `Gemini Live Mic · ${audioLevel}% (native VAD)`
+                      : autoSendSecLeft !== null
+                      ? `Listening · Auto-sending in ${autoSendSecLeft}s…`
+                      : `Listening (${audioLevel}%)`
+                    : "Edit voice transcript:"}
+                </span>
               </div>
               <input
                 type="text"
@@ -1660,7 +2292,10 @@ export function UniversalAssistant({
 
             <button
               type="button"
-              onClick={listening ? stopVoiceInput : startVoiceInput}
+              onClick={() => {
+                if (listening) stopVoiceInput();
+                else void startVoiceInput();
+              }}
               aria-label={listening ? strings.assistant.micStop : strings.assistant.micStart}
               className="inline-flex h-11 items-center gap-1.5 rounded-2xl border px-3.5 text-xs font-semibold"
               style={{

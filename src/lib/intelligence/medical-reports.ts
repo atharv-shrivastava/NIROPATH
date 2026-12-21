@@ -327,3 +327,252 @@ export function ingestUploadedReport(params: {
   getMedicalReportsStore().unshift(report);
   return report;
 }
+
+export type ComparisonChangeStatus =
+  | "increased"
+  | "decreased"
+  | "stable"
+  | "newly_abnormal"
+  | "normalized"
+  | "newly_reported"
+  | "missing_in_new"
+  | "unit_mismatch"
+  | "non_numeric";
+
+export interface EnhancedComparisonRow {
+  key: string;
+  parameter: string;
+  previousValue: string;
+  previousUnit: string;
+  previousRefRange: string;
+  previousStatus: string;
+  newValue: string;
+  newUnit: string;
+  newRefRange: string;
+  newStatus: string;
+  delta: string;
+  refRangeChanged: boolean;
+  changeStatus: ComparisonChangeStatus;
+  explanation: string;
+}
+
+export function compareMedicalReportsEnhanced(
+  baseReport: SyntheticMedicalReport,
+  newReport: SyntheticMedicalReport
+): {
+  baseReportId: string;
+  newReportId: string;
+  baseDate: string;
+  newDate: string;
+  baseFacility: string;
+  newFacility: string;
+  rows: EnhancedComparisonRow[];
+  summaryCounts: Record<ComparisonChangeStatus, number>;
+  disclaimer: string;
+} {
+  const baseByKey = new Map(baseReport.parameters.map((p) => [p.key, p]));
+  const newByKey = new Map(newReport.parameters.map((p) => [p.key, p]));
+  const allKeys = Array.from(new Set([...baseByKey.keys(), ...newByKey.keys()]));
+
+  const summaryCounts: Record<ComparisonChangeStatus, number> = {
+    increased: 0,
+    decreased: 0,
+    stable: 0,
+    newly_abnormal: 0,
+    normalized: 0,
+    newly_reported: 0,
+    missing_in_new: 0,
+    unit_mismatch: 0,
+    non_numeric: 0,
+  };
+
+  const rows: EnhancedComparisonRow[] = allKeys.map((key) => {
+    const bp = baseByKey.get(key);
+    const np = newByKey.get(key);
+    if (!bp && np) {
+      summaryCounts.newly_reported += 1;
+      return {
+        key,
+        parameter: np.name,
+        previousValue: "Not reported",
+        previousUnit: "",
+        previousRefRange: "n/a",
+        previousStatus: "n/a",
+        newValue: np.value,
+        newUnit: np.unit ?? "",
+        newRefRange: np.referenceRange ?? "n/a",
+        newStatus: np.sourceReportedStatus ?? "unspecified",
+        delta: "n/a",
+        refRangeChanged: false,
+        changeStatus: "newly_reported",
+        explanation: "Present only in the newer report; cannot compute historical delta.",
+      };
+    }
+    if (bp && !np) {
+      summaryCounts.missing_in_new += 1;
+      return {
+        key,
+        parameter: bp.name,
+        previousValue: bp.value,
+        previousUnit: bp.unit ?? "",
+        previousRefRange: bp.referenceRange ?? "n/a",
+        previousStatus: bp.sourceReportedStatus ?? "unspecified",
+        newValue: "Not reported",
+        newUnit: "",
+        newRefRange: "n/a",
+        newStatus: "n/a",
+        delta: "n/a",
+        refRangeChanged: false,
+        changeStatus: "missing_in_new",
+        explanation: "Missing from the newer report.",
+      };
+    }
+
+    const baseP = bp!;
+    const newP = np!;
+    const refRangeChanged =
+      Boolean(baseP.referenceRange && newP.referenceRange) &&
+      baseP.referenceRange?.replace(/\s+/g, "") !== newP.referenceRange?.replace(/\s+/g, "");
+
+    if ((baseP.unit ?? "").trim().toLowerCase() !== (newP.unit ?? "").trim().toLowerCase()) {
+      summaryCounts.unit_mismatch += 1;
+      return {
+        key,
+        parameter: newP.name,
+        previousValue: baseP.value,
+        previousUnit: baseP.unit ?? "",
+        previousRefRange: baseP.referenceRange ?? "n/a",
+        previousStatus: baseP.sourceReportedStatus ?? "unspecified",
+        newValue: newP.value,
+        newUnit: newP.unit ?? "",
+        newRefRange: newP.referenceRange ?? "n/a",
+        newStatus: newP.sourceReportedStatus ?? "unspecified",
+        delta: "Incompatible units",
+        refRangeChanged,
+        changeStatus: "unit_mismatch",
+        explanation: "Original units differ — values are NOT subtracted to avoid invalid comparison.",
+      };
+    }
+
+    if (typeof baseP.numericValue !== "number" || typeof newP.numericValue !== "number") {
+      summaryCounts.non_numeric += 1;
+      return {
+        key,
+        parameter: newP.name,
+        previousValue: baseP.value,
+        previousUnit: baseP.unit ?? "",
+        previousRefRange: baseP.referenceRange ?? "n/a",
+        previousStatus: baseP.sourceReportedStatus ?? "unspecified",
+        newValue: newP.value,
+        newUnit: newP.unit ?? "",
+        newRefRange: newP.referenceRange ?? "n/a",
+        newStatus: newP.sourceReportedStatus ?? "unspecified",
+        delta: "n/a",
+        refRangeChanged,
+        changeStatus: "non_numeric",
+        explanation: "Qualitative/non-numeric finding — inspect original text directly.",
+      };
+    }
+
+    const diff = Number((newP.numericValue - baseP.numericValue).toFixed(2));
+    const wasAbn = baseP.sourceReportedStatus === "high" || baseP.sourceReportedStatus === "low" || baseP.sourceReportedStatus === "abnormal";
+    const isAbn = newP.sourceReportedStatus === "high" || newP.sourceReportedStatus === "low" || newP.sourceReportedStatus === "abnormal";
+
+    let changeStatus: ComparisonChangeStatus = diff === 0 ? "stable" : diff > 0 ? "increased" : "decreased";
+    if (!wasAbn && isAbn) changeStatus = "newly_abnormal";
+    else if (wasAbn && !isAbn && newP.sourceReportedStatus === "normal") changeStatus = "normalized";
+
+    summaryCounts[changeStatus] += 1;
+    const explanation =
+      changeStatus === "newly_abnormal"
+        ? "Moved outside the lab's printed reference range in the newer report."
+        : changeStatus === "normalized"
+        ? "Previously outside reference range; now within the newer lab's printed range."
+        : changeStatus === "stable"
+        ? "No numerical change between these two reports."
+        : refRangeChanged
+        ? `Numeric change of ${diff > 0 ? "+" : ""}${diff}. Note: lab reference ranges differ between reports.`
+        : `Numeric change of ${diff > 0 ? "+" : ""}${diff} (interpret with a doctor; trend alone is not a diagnosis).`;
+
+    return {
+      key,
+      parameter: newP.name,
+      previousValue: baseP.value,
+      previousUnit: baseP.unit ?? "",
+      previousRefRange: baseP.referenceRange ?? "n/a",
+      previousStatus: baseP.sourceReportedStatus ?? "unspecified",
+      newValue: newP.value,
+      newUnit: newP.unit ?? "",
+      newRefRange: newP.referenceRange ?? "n/a",
+      newStatus: newP.sourceReportedStatus ?? "unspecified",
+      delta: diff > 0 ? `+${diff}` : `${diff}`,
+      refRangeChanged,
+      changeStatus,
+      explanation,
+    };
+  });
+
+  return {
+    baseReportId: baseReport.reportId,
+    newReportId: newReport.reportId,
+    baseDate: baseReport.reportDate,
+    newDate: newReport.reportDate,
+    baseFacility: baseReport.facilityName,
+    newFacility: newReport.facilityName,
+    rows,
+    summaryCounts,
+    disclaimer:
+      "Comparison preserves original laboratory values, units, and printed reference intervals. A numerical trend alone does NOT establish disease progression or improvement.",
+  };
+}
+
+export function getReportTrends(ownerUserId: string) {
+  const reports = getMedicalReportsStore()
+    .filter((r) => r.ownerUserId === ownerUserId)
+    .sort((a, b) => a.reportDate.localeCompare(b.reportDate));
+
+  const series: Record<string, { name: string; unit: string; points: { reportId: string; date: string; value: number; refRange: string; status: string }[] }> = {};
+  for (const r of reports) {
+    for (const p of r.parameters) {
+      if (typeof p.numericValue !== "number") continue;
+      if (!series[p.key]) {
+        series[p.key] = { name: p.name, unit: p.unit ?? "", points: [] };
+      }
+      if (series[p.key].unit === (p.unit ?? "")) {
+        series[p.key].points.push({
+          reportId: r.reportId,
+          date: r.reportDate,
+          value: p.numericValue,
+          refRange: p.referenceRange ?? "n/a",
+          status: p.sourceReportedStatus ?? "unspecified",
+        });
+      }
+    }
+  }
+  return { reportCount: reports.length, series };
+}
+
+export function getPatientMedicalContext(ownerUserId: string) {
+  const reports = getMedicalReportsStore()
+    .filter((r) => r.ownerUserId === ownerUserId)
+    .sort((a, b) => b.reportDate.localeCompare(a.reportDate));
+
+  return {
+    totalReportsInNiropath: reports.length,
+    latestReportDate: reports[0]?.reportDate ?? null,
+    reportSummaries: reports.map((r) => ({
+      reportId: r.reportId,
+      title: r.title,
+      reportType: r.reportType,
+      reportDate: r.reportDate,
+      facilityName: r.facilityName,
+      abnormalCount: r.parameters.filter(
+        (p) => p.sourceReportedStatus === "high" || p.sourceReportedStatus === "low" || p.sourceReportedStatus === "abnormal"
+      ).length,
+      uncertainCount: r.parameters.filter((p) => p.flaggedUncertain).length,
+      isSynthetic: r.isSynthetic,
+    })),
+    completenessWarning:
+      "Missing external records do NOT mean absence of medical history. Only documents uploaded to NIROPATH are included.",
+  };
+}

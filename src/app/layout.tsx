@@ -1,3 +1,4 @@
+import React, { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { DemoAuthProvider } from "@/components/auth/DemoAuthProvider";
@@ -26,7 +27,9 @@ export default function RootLayout({
       <body className="min-h-full">
         <DemoAuthProvider>
           <SessionProvider>
-            <AppShell>{children}</AppShell>
+            <Suspense fallback={<div className="min-h-screen" />}>
+              <AppShell>{children}</AppShell>
+            </Suspense>
           </SessionProvider>
         </DemoAuthProvider>
       </body>

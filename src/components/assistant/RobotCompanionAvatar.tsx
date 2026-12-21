@@ -69,6 +69,7 @@ export function RobotCompanionAvatar({
 }) {
   const mode = normalizeRobotState(state);
   const isEmergency = mode === "emergency";
+  const isInterrupted = state === "interrupted";
   const [manualHoldViseme, setManualHoldViseme] = useState<VisemeId | null>(null);
   const [testerOpen, setTesterOpen] = useState(false);
   const [telemetry, setTelemetry] = useState<RobotTelemetry>({
@@ -155,7 +156,7 @@ export function RobotCompanionAvatar({
               role="status"
               aria-live="polite"
             >
-              {STATE_LABELS[mode]}
+              {isInterrupted ? "Interrupted · Listening again" : STATE_LABELS[mode]}
             </span>
           </div>
 

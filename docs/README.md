@@ -28,3 +28,5 @@ All documentation is kept separate from application source code (`src/`) in this
 | 19 | [Real Location-Based Data Integration Report](./19-real-location-data-integration-report.md) | Mock-data audit removal, live Overpass API integration, Partner/Admin approval flow, API & honest-gaps report |
 | 20 | [Direct Gemini API Multilingual & TTS](./20-gemini-multilingual-tts.md) | Centralized `en`/`hi`/`hinglish` i18n, Gemini `v1beta/interactions` (`gemini-3.8-flash-lite-tts`), WAV audio + Web Audio lip-sync |
 | 21 | [Clinical Futurism UI & Interactive 3D](./21-clinical-futurism-ui-and-3d.md) | Design system tokens, light/dark theme hook, lazy Three.js 3D scenes, exact 2D charts & redesigned routes |
+| 22 | [Universal Agent, OCR/Pathways & QR Sharing](./22-universal-agent-ocr-pathways-and-qr-sharing.md) | Gemini function calling, 2s voice auto-send, upload/scan OCR, report comparison, care pathways & doctor QR viewer |
+| 23 | [Unified Gemini Live Text + Voice Pipeline](./23-gemini-live-unified-voice-and-text.md) | Free-tier `gemini-3.8-live`, ephemeral `v1alpha` tokens, unified text+voice audio+transcription, Spoken Responses setting, tool bridge & PCM replay |

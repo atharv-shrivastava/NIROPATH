@@ -1018,7 +1018,7 @@ export const SEED_SESSION: SessionState = {
   role: "patient",
   sessionExpiresAt: "2026-12-20T23:59:59+05:30",
   language: "en",
-  spokenResponseMode: "same_as_input",
+  spokenResponseMode: "always",
   codeSwitchingEnabled: true,
   sharedDeviceMode: false,
   reducedMotionOverride: false,

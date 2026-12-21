@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStore } from "@/lib/store";
-import type { ApiErrorContract, AppLanguage, UserRole } from "@/lib/types";
+import type { ApiErrorContract, AppLanguage, SpokenResponseMode, UserRole } from "@/lib/types";
 
 function apiError(code: string, message: string, status = 400, retriable = false) {
   const payload: ApiErrorContract = {
@@ -28,7 +28,7 @@ export async function PATCH(request: Request) {
     const body = (await request.json()) as {
       role?: UserRole;
       language?: AppLanguage;
-      spokenResponseMode?: "same_as_input" | "preferred_language" | "text_only";
+      spokenResponseMode?: SpokenResponseMode;
       codeSwitchingEnabled?: boolean;
       sharedDeviceMode?: boolean;
       reducedMotionOverride?: boolean;

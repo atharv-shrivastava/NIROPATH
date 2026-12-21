@@ -53,6 +53,13 @@ export default function MedicalRecordsPage() {
   const [editingFieldKey, setEditingFieldKey] = useState<string | null>(null);
   const [editingVal, setEditingVal] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [useGeminiVision, setUseGeminiVision] = useState(true);
+  const [scanResult, setScanResult] = useState<{
+    reportId: string;
+    engine: string;
+    stages: Array<{ stage: string; status: string; detail: string }>;
+    fieldCount: number;
+  } | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -71,9 +78,36 @@ export default function MedicalRecordsPage() {
 
   const currentDoc = docs.find((d) => d.documentId === selectedId) ?? docs[0];
 
-  const handleFileUpload = async (fileName: string) => {
+  const handleFileUpload = async (fileName: string, fileObj?: File) => {
     setScanning(true);
     try {
+      let scanOk = false;
+      if (fileObj) {
+        const form = new FormData();
+        form.append("file", fileObj);
+        form.append("useGeminiVision", String(useGeminiVision));
+        const scanRes = await fetch("/api/medical-reports/ocr-scan", {
+          method: "POST",
+          body: form,
+        });
+        if (scanRes.ok) {
+          const sd = (await scanRes.json()) as {
+            report: { reportId: string; parameters: unknown[] };
+            ocr: {
+              ocrEngineMode: string;
+              pipelineStages: Array<{ stage: string; status: string; detail: string }>;
+            };
+          };
+          setScanResult({
+            reportId: sd.report.reportId,
+            engine: sd.ocr.ocrEngineMode,
+            stages: sd.ocr.pipelineStages,
+            fieldCount: sd.report.parameters.length,
+          });
+          scanOk = true;
+        }
+      }
+
       const res = await fetch("/api/records", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,7 +117,11 @@ export default function MedicalRecordsPage() {
         const data = (await res.json()) as { document: DocumentJob };
         setDocs((prev) => [data.document, ...prev]);
         setSelectedId(data.document.documentId);
-        setNotice(`Uploaded "${fileName}". Original remains preserved; review OCR fields below.`);
+        setNotice(
+          scanOk
+            ? `Scanned & uploaded "${fileName}" via OCR pipeline. Review extracted fields below or generate a temporary doctor QR link.`
+            : `Uploaded "${fileName}". Original remains preserved; review OCR fields below.`
+        );
         void trackEvent({ name: "document_uploaded", route: "/records", meta: { type: uploadType } });
       }
     } finally {
@@ -166,29 +204,78 @@ export default function MedicalRecordsPage() {
 
           <label className="cf-gradient-btn inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold">
             <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>Choose File</span>
+            <span>Upload / Scan Report</span>
             <input
               type="file"
-              accept=".pdf,.png,.jpg,.jpeg"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,image/*"
+              capture="environment"
               className="sr-only"
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) void handleFileUpload(file.name);
+                if (file) void handleFileUpload(file.name, file);
               }}
             />
           </label>
+
+          <a
+            href="/share-history"
+            className="rounded-xl border border-[#0B5F5B] bg-white px-3 py-2 text-xs font-bold text-[#0B5F5B] hover:bg-[#E3F5F3]"
+          >
+            Share History (QR)
+          </a>
 
           <button
             type="button"
             onClick={() =>
               void handleFileUpload(`sample_${uploadType}_${Date.now().toString().slice(-3)}.pdf`)
             }
-            className="rounded-xl border border-[#0B5F5B] bg-white px-3 py-2 text-xs font-bold text-[#0B5F5B] hover:bg-[#E3F5F3]"
+            className="rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-bold text-[#082F35] hover:bg-[#E3F5F3]"
           >
             Simulate Sample Upload
           </button>
         </div>
       </div>
+
+      {/* Dedicated Upload & Scan Medical Reports Panel */}
+      <Card>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-extrabold text-[var(--np-text)]">
+              <ScanLine className="h-4 w-4 text-[#0B5F5B]" aria-hidden="true" />
+              Upload &amp; Scan Medical Reports (OCR + Optional Gemini Vision)
+            </h2>
+            <p className="mt-0.5 text-xs text-[var(--np-text-muted)]">
+              Supports PDF, JPG, PNG, WEBP, TXT, and mobile camera scans (max 15 MB). Use synthetic test reports during free-tier development.
+            </p>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-semibold text-[#082F35]">
+            <input
+              type="checkbox"
+              checked={useGeminiVision}
+              onChange={(e) => setUseGeminiVision(e.target.checked)}
+              className="h-4 w-4 accent-[#0B5F5B]"
+            />
+            Use Gemini Vision for photographed reports
+          </label>
+        </div>
+
+        {scanResult && (
+          <div className="mt-3 rounded-2xl border border-[#4E8F8A] bg-[#E3F5F3] p-3 text-xs text-[#064A45]">
+            <p className="font-bold">
+              Scan completed · Report ID: <span className="font-mono">{scanResult.reportId}</span> · Engine:{" "}
+              <span className="font-mono">{scanResult.engine}</span> · Extracted {scanResult.fieldCount} field(s)
+            </p>
+            <div className="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-5">
+              {scanResult.stages.map((st) => (
+                <div key={st.stage} className="rounded-xl bg-white/90 px-2.5 py-1.5 text-[11px] text-[#082F35]">
+                  <p className="font-bold">{st.stage}</p>
+                  <p className="text-[#365257]">{st.status}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </Card>
 
       {notice && (
         <div

@@ -352,6 +352,13 @@ export interface BookingRecord {
   forPatient: string;
 }
 
+export type SpokenResponseMode =
+  | "always"
+  | "voice_only"
+  | "text_only"
+  | "same_as_input"
+  | "preferred_language";
+
 export interface SessionState {
   sessionId: string;
   userId: string;
@@ -364,7 +371,7 @@ export interface SessionState {
   };
   sessionExpiresAt: string;
   language: AppLanguage;
-  spokenResponseMode: "same_as_input" | "preferred_language" | "text_only";
+  spokenResponseMode: SpokenResponseMode;
   codeSwitchingEnabled: boolean;
   sharedDeviceMode: boolean;
   reducedMotionOverride: boolean;

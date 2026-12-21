@@ -1,7 +1,18 @@
 import { NextResponse } from "next/server";
-import { runAssistantQueryWithRealData } from "@/lib/assistant-engine";
+import { runUniversalAgentTurn, type ConversationMessageInput } from "@/lib/agent/tool-orchestrator";
+import { getCapabilityInventory } from "@/lib/agent/tool-registry";
 import { getStore } from "@/lib/store";
 import type { AppLanguage, BookingRecord, CarePlanMilestone } from "@/lib/types";
+
+export async function GET() {
+  return NextResponse.json(
+    {
+      capabilities: getCapabilityInventory(),
+      count: getCapabilityInventory().length,
+    },
+    { headers: { "Cache-Control": "no-store" } }
+  );
+}
 
 export async function POST(request: Request) {
   try {
@@ -9,6 +20,7 @@ export async function POST(request: Request) {
       query: string;
       preferredLanguage?: AppLanguage;
       attachedDocumentId?: string;
+      conversationHistory?: ConversationMessageInput[];
       mapContext?: {
         lastFilters?: {
           specialty?: string;
@@ -35,14 +47,15 @@ export async function POST(request: Request) {
     }
 
     const store = getStore();
-    const result = await runAssistantQueryWithRealData({
+    const result = await runUniversalAgentTurn({
       query: body.query,
       preferredLanguage: body.preferredLanguage ?? store.session.language,
+      conversationHistory: body.conversationHistory,
       attachedDocumentId: body.attachedDocumentId,
       mapContext: body.mapContext,
     });
 
-    return NextResponse.json(result);
+    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json(
       {

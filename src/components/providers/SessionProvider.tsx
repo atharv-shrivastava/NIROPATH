@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { trackEvent } from "@/lib/analytics-client";
-import type { AppLanguage, SessionState, UserRole } from "@/lib/types";
+import type { AppLanguage, SessionState, SpokenResponseMode, UserRole } from "@/lib/types";
 
 const LANG_STORAGE_KEY = "niropath_language_v1";
 
@@ -56,7 +56,7 @@ interface SessionContextValue {
   updateSession: (patch: {
     role?: UserRole;
     language?: AppLanguage;
-    spokenResponseMode?: "same_as_input" | "preferred_language" | "text_only";
+    spokenResponseMode?: SpokenResponseMode;
     codeSwitchingEnabled?: boolean;
     sharedDeviceMode?: boolean;
     reducedMotionOverride?: boolean;

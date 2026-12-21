@@ -1,0 +1,278 @@
+[
+  {
+    "shareId": "shr-84ba02b47f22",
+    "tokenHash": "7174b38963341c7ed8dc38dac2d6865a16cbb2b902d7d1d9d91e1fb8b634f275",
+    "pinSalt": "aad527e3380fc2e8acb426aea8b6a8fd",
+    "pinHash": "c8054950998a9265a46f8a9efb3f5b212b0b739345a66ce96da0bf4618f07d02",
+    "patientUserId": "patient",
+    "patientDisplayName": "Ramesh Sharma",
+    "sharePatientName": true,
+    "historyRangePreset": "1y",
+    "fromDate": "2025-12-21",
+    "toDate": "2026-12-21",
+    "categories": [
+      "blood_tests",
+      "report_comparisons"
+    ],
+    "includedDocIds": [
+      "rpt-lipid-dec-2026",
+      "rpt-lipid-sep-2026",
+      "rpt-cbc-normal-2026",
+      "rpt-thyroid-lft-poor-scan"
+    ],
+    "accessDuration": "30m",
+    "recipientLabel": "Dr. Verma OPD",
+    "allowDownloadPrint": false,
+    "consentVersion": "DPDP-QR-2026-v1",
+    "createdAt": "2026-12-21T15:27:21.566Z",
+    "expiresAt": "2026-12-21T15:57:21.566Z",
+    "pinAttempts": 0,
+    "maxPinAttempts": 5,
+    "redeemedSessionHashes": [],
+    "auditEvents": [
+      {
+        "eventId": "ev-99556654",
+        "timestamp": "2026-12-21T15:27:21.614Z",
+        "eventType": "revoked",
+        "actorLabel": "Ramesh Sharma",
+        "outcome": "allowed",
+        "note": "Access immediately revoked by patient. All redeemed clinician sessions invalidated."
+      },
+      {
+        "eventId": "ev-cd71c75b",
+        "timestamp": "2026-12-21T15:27:21.602Z",
+        "eventType": "history_viewed",
+        "actorLabel": "Dr. Verma",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan",
+          "rpt-lipid-sep-2026"
+        ],
+        "outcome": "allowed",
+        "note": "Read-only history accessed (4 authorized document(s))."
+      },
+      {
+        "eventId": "ev-57b346cd",
+        "timestamp": "2026-12-21T15:27:21.592Z",
+        "eventType": "pin_verified",
+        "actorLabel": "Dr. Verma",
+        "outcome": "allowed",
+        "note": "Temporary PIN verified; short-lived read-only browser session issued."
+      },
+      {
+        "eventId": "ev-cf4db92e",
+        "timestamp": "2026-12-21T15:27:21.583Z",
+        "eventType": "pin_failed",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "outcome": "denied",
+        "note": "Invalid PIN attempt (1/5)."
+      },
+      {
+        "eventId": "ev-8f410afc",
+        "timestamp": "2026-12-21T15:27:21.566Z",
+        "eventType": "created",
+        "actorLabel": "Ramesh Sharma",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-lipid-sep-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan"
+        ],
+        "outcome": "allowed",
+        "note": "Created temporary QR share (2025-12-21 to 2026-12-21) expiring 2026-12-21T15:57:21.566Z."
+      }
+    ],
+    "revokedAt": "2026-12-21T15:27:21.614Z"
+  },
+  {
+    "shareId": "shr-7bf02b06ab7f",
+    "tokenHash": "be57e10b4150f91633ae8743a2a2a190622e35cbca7f374f6151681aafa8498c",
+    "pinSalt": "7c6cafb3079628732d2c64ad0c38c58b",
+    "pinHash": "2d1caa5c0430513045c5d427ae52272667b6be8b0b6fef676e95cdde0892d027",
+    "patientUserId": "patient",
+    "patientDisplayName": "Ramesh Sharma",
+    "sharePatientName": true,
+    "historyRangePreset": "1y",
+    "fromDate": "2025-12-21",
+    "toDate": "2026-12-21",
+    "categories": [
+      "medical_reports",
+      "blood_tests",
+      "prescriptions",
+      "report_comparisons"
+    ],
+    "includedDocIds": [
+      "rpt-lipid-dec-2026",
+      "rpt-lipid-sep-2026",
+      "rpt-cbc-normal-2026",
+      "rpt-thyroid-lft-poor-scan"
+    ],
+    "accessDuration": "15m",
+    "allowDownloadPrint": true,
+    "consentVersion": "DPDP-QR-2026-v1",
+    "createdAt": "2026-12-21T15:17:32.958Z",
+    "expiresAt": "2026-12-21T15:32:32.958Z",
+    "pinAttempts": 0,
+    "maxPinAttempts": 5,
+    "redeemedSessionHashes": [
+      {
+        "hash": "aeb864f36cb8b5419089474ea43ee191d140acba68f785105ac09d82ad2b374b",
+        "expiresAt": "2026-12-21T15:32:32.958Z",
+        "clinicianLabel": "Visiting Doctor (PIN-Verified Browser)"
+      }
+    ],
+    "auditEvents": [
+      {
+        "eventId": "ev-f890869d",
+        "timestamp": "2026-12-21T15:21:25.231Z",
+        "eventType": "history_viewed",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan",
+          "rpt-lipid-sep-2026"
+        ],
+        "outcome": "allowed",
+        "note": "Read-only history accessed (4 authorized document(s))."
+      },
+      {
+        "eventId": "ev-c9b6aa59",
+        "timestamp": "2026-12-21T15:21:25.180Z",
+        "eventType": "history_viewed",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan",
+          "rpt-lipid-sep-2026"
+        ],
+        "outcome": "allowed",
+        "note": "Read-only history accessed (4 authorized document(s))."
+      },
+      {
+        "eventId": "ev-29bcf157",
+        "timestamp": "2026-12-21T15:18:42.800Z",
+        "eventType": "history_viewed",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan",
+          "rpt-lipid-sep-2026"
+        ],
+        "outcome": "allowed",
+        "note": "Read-only history accessed (4 authorized document(s))."
+      },
+      {
+        "eventId": "ev-20d99928",
+        "timestamp": "2026-12-21T15:18:42.684Z",
+        "eventType": "pin_verified",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "outcome": "allowed",
+        "note": "Temporary PIN verified; short-lived read-only browser session issued."
+      },
+      {
+        "eventId": "ev-90895a50",
+        "timestamp": "2026-12-21T15:17:32.958Z",
+        "eventType": "created",
+        "actorLabel": "Ramesh Sharma",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-lipid-sep-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan"
+        ],
+        "outcome": "allowed",
+        "note": "Created temporary QR share (2025-12-21 to 2026-12-21) expiring 2026-12-21T15:32:32.958Z."
+      }
+    ]
+  },
+  {
+    "shareId": "shr-1cc108ff8b6c",
+    "tokenHash": "fc94aa86d944946b7c7f069b9fb217b150e5bf06905e55ae00a6a593ec4794f6",
+    "pinSalt": "9b83bb740a8e4acec46f2d493f439d62",
+    "pinHash": "7119f07ebfeb526eb2b17758dce42f0a1cd27ac00d8302ddde66e54b1a2eb850",
+    "patientUserId": "patient",
+    "patientDisplayName": "Ramesh Sharma",
+    "sharePatientName": true,
+    "historyRangePreset": "1y",
+    "fromDate": "2025-12-21",
+    "toDate": "2026-12-21",
+    "categories": [
+      "blood_tests",
+      "report_comparisons"
+    ],
+    "includedDocIds": [
+      "rpt-lipid-dec-2026",
+      "rpt-lipid-sep-2026",
+      "rpt-cbc-normal-2026",
+      "rpt-thyroid-lft-poor-scan"
+    ],
+    "accessDuration": "30m",
+    "recipientLabel": "Dr. Verma OPD",
+    "allowDownloadPrint": false,
+    "consentVersion": "DPDP-QR-2026-v1",
+    "createdAt": "2026-12-21T15:02:58.913Z",
+    "expiresAt": "2026-12-21T15:32:58.913Z",
+    "pinAttempts": 0,
+    "maxPinAttempts": 5,
+    "redeemedSessionHashes": [],
+    "auditEvents": [
+      {
+        "eventId": "ev-276f0ebe",
+        "timestamp": "2026-12-21T15:02:59.141Z",
+        "eventType": "revoked",
+        "actorLabel": "Ramesh Sharma",
+        "outcome": "allowed",
+        "note": "Access immediately revoked by patient. All redeemed clinician sessions invalidated."
+      },
+      {
+        "eventId": "ev-785e164d",
+        "timestamp": "2026-12-21T15:02:59.086Z",
+        "eventType": "history_viewed",
+        "actorLabel": "Dr. Verma",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan",
+          "rpt-lipid-sep-2026"
+        ],
+        "outcome": "allowed",
+        "note": "Read-only history accessed (4 authorized document(s))."
+      },
+      {
+        "eventId": "ev-38ec9729",
+        "timestamp": "2026-12-21T15:02:59.019Z",
+        "eventType": "pin_verified",
+        "actorLabel": "Dr. Verma",
+        "outcome": "allowed",
+        "note": "Temporary PIN verified; short-lived read-only browser session issued."
+      },
+      {
+        "eventId": "ev-804a43c1",
+        "timestamp": "2026-12-21T15:02:58.983Z",
+        "eventType": "pin_failed",
+        "actorLabel": "Visiting Doctor (PIN-Verified Browser)",
+        "outcome": "denied",
+        "note": "Invalid PIN attempt (1/5)."
+      },
+      {
+        "eventId": "ev-96a16eb3",
+        "timestamp": "2026-12-21T15:02:58.913Z",
+        "eventType": "created",
+        "actorLabel": "Ramesh Sharma",
+        "accessedDocIds": [
+          "rpt-lipid-dec-2026",
+          "rpt-lipid-sep-2026",
+          "rpt-cbc-normal-2026",
+          "rpt-thyroid-lft-poor-scan"
+        ],
+        "outcome": "allowed",
+        "note": "Created temporary QR share (2025-12-21 to 2026-12-21) expiring 2026-12-21T15:32:58.913Z."
+      }
+    ],
+    "revokedAt": "2026-12-21T15:02:59.141Z"
+  }
+]

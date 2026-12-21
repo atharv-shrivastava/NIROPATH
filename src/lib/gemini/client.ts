@@ -6,7 +6,33 @@ export const GEMINI_INTERACTIONS_ENDPOINT =
 export const DEFAULT_GEMINI_TTS_MODEL = "gemini-3.8-flash-lite-tts";
 export const HIGH_QUALITY_GEMINI_TTS_MODEL = "gemini-3.8-flash-tts";
 export const DEFAULT_GEMINI_CHAT_MODEL = "gemini-4-hydrogen";
+export const DEFAULT_GEMINI_LIVE_MODEL = "gemini-3.8-live";
 export const DEFAULT_GEMINI_VOICE = "Kore";
+
+export type SpokenResponsePolicy = "always" | "voice_only" | "text_only";
+
+/**
+ * Normalizes legacy spokenResponseMode values ("same_as_input" / "preferred_language")
+ * into the unified 3-option Spoken Responses policy. Default is "always" (ON).
+ */
+export function resolveSpokenResponsePolicy(mode?: string | null): SpokenResponsePolicy {
+  if (mode === "text_only") return "text_only";
+  if (mode === "voice_only") return "voice_only";
+  return "always";
+}
+
+export function shouldSpeakForInput(params: {
+  mode?: string | null;
+  inputKind: "text" | "voice";
+  isMuted?: boolean;
+  sharedDeviceMode?: boolean;
+}): boolean {
+  if (params.isMuted || params.sharedDeviceMode) return false;
+  const policy = resolveSpokenResponsePolicy(params.mode);
+  if (policy === "text_only") return false;
+  if (policy === "voice_only") return params.inputKind === "voice";
+  return true;
+}
 
 export type SpeechErrorCode =
   | "GEMINI_API_KEY_MISSING"
@@ -38,6 +64,7 @@ export function getGeminiServerConfig() {
       ? HIGH_QUALITY_GEMINI_TTS_MODEL
       : rawTtsModel || DEFAULT_GEMINI_TTS_MODEL;
   const chatModel = process.env.GEMINI_CHAT_MODEL?.trim() || DEFAULT_GEMINI_CHAT_MODEL;
+  const liveModel = process.env.GEMINI_LIVE_MODEL?.trim() || DEFAULT_GEMINI_LIVE_MODEL;
   const defaultVoice = process.env.GEMINI_TTS_VOICE?.trim() || DEFAULT_GEMINI_VOICE;
 
   return {
@@ -48,18 +75,17 @@ export function getGeminiServerConfig() {
     apiVersion: "v1beta" as const,
     ttsModel,
     chatModel,
+    liveModel,
     defaultVoice,
     endpoint: GEMINI_INTERACTIONS_ENDPOINT,
   };
 }
 
 /**
- * Creates a server-side client targeting ONLY the Gemini Developer API
- * (`https://generativelanguage.googleapis.com/v1beta/interactions`).
- * Explicitly sets `vertexai: false` and `httpOptions: { apiVersion: "v1beta" }`
- * so host Cloud/Vertex env vars can never hijack requests to aiplatform.googleapis.com.
+ * Creates a server-side client targeting ONLY the Gemini Developer API.
+ * Explicitly sets `vertexai: false` so Cloud/Vertex env vars can never hijack requests.
  */
-export function createGeminiClient(apiKey?: string): GoogleGenAI {
+export function createGeminiClient(apiKey?: string, apiVersion: "v1beta" | "v1alpha" = "v1beta"): GoogleGenAI {
   const key = apiKey?.trim() || getGeminiServerConfig().apiKey;
   if (!key) {
     throw new GeminiServiceError(
@@ -73,9 +99,51 @@ export function createGeminiClient(apiKey?: string): GoogleGenAI {
     apiKey: key,
     vertexai: false,
     httpOptions: {
-      apiVersion: "v1beta",
+      apiVersion,
     },
   });
+}
+
+/**
+ * Creates a v1alpha client specifically for issuing short-lived Gemini Live ephemeral tokens.
+ * Gemini Developer API supports `authTokens.create()` on `v1alpha`.
+ */
+export function createGeminiLiveTokenClient(apiKey?: string): GoogleGenAI {
+  return createGeminiClient(apiKey, "v1alpha");
+}
+
+export function buildLiveSystemInstruction(params: {
+  preferredLanguage: AppLanguage;
+  userName?: string;
+  role?: string;
+}): string {
+  const langHint =
+    params.preferredLanguage === "hi"
+      ? "The user's interface language is Hindi (Devanagari), but ALWAYS match the language of each individual message."
+      : params.preferredLanguage === "hinglish"
+      ? "The user's interface language is Hinglish (natural Roman Hindi mixed with English), but ALWAYS match the language of each individual message."
+      : "The user's interface language is English (en-IN), but ALWAYS match the language of each individual message.";
+
+  return [
+    "You are NIROPATH Bot, a warm, calm, charming, and medically responsible AI healthcare navigation companion for India.",
+    params.userName ? `Active user: ${params.userName}${params.role ? ` (${params.role})` : ""}.` : "",
+    langHint,
+    "MULTILINGUAL & VOICE RULES:",
+    "- Automatically detect the language of EACH user turn (Hindi, Hinglish, or English) and respond in that SAME language naturally.",
+    "- Never speak Hindi words with an English accent; speak natural Indian Hindi/Hinglish/English.",
+    "- Keep spoken replies concise, warm, clear, and conversational (2-4 sentences unless the user asks for detail).",
+    "- Handle casual greetings, small talk, humor, and thanks naturally without forcing a medical lecture.",
+    "- Preserve medical terms, facility names, numbers, INR amounts, and official scheme names accurately.",
+    "TOOL & SAFETY RULES:",
+    "- Always use the registered NIROPATH function tools to fetch hospitals, HealthMap results, cost estimates, scheme info, CareCost Guardian checks, medical reports, report comparisons, care pathways, appointments, and QR medical-history sharing sessions.",
+    "- After calling a tool, summarize the REAL returned tool data clearly. Never invent hospital availability, bed counts, doctor slots, prices, or scheme approvals.",
+    "- Never diagnose diseases, prescribe medicines, or accuse providers of fraud.",
+    "- For emergency symptoms (chest pain, breathing trouble, unconsciousness, severe bleeding, stroke signs), prioritize calling 108 / 112 immediately and remain calm and direct.",
+    "- Consequential actions (booking appointments, saving care plans, creating QR medical shares) require explicit user confirmation—never claim they succeeded before the user confirms.",
+    "- Do not ask for or store real sensitive patient records in this free-tier development setup; remind users to use synthetic test data when appropriate.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

@@ -146,23 +146,32 @@ export default function SettingsPage() {
             </div>
 
             <div>
-              <label htmlFor="spoken-mode" className="block font-semibold text-[#475E5B]">
+              <label htmlFor="spoken-mode" className="block font-semibold text-[#365257]">
                 {t.spokenModeLabel}
               </label>
               <select
                 id="spoken-mode"
-                value={session.spokenResponseMode}
+                value={
+                  session.spokenResponseMode === "text_only"
+                    ? "text_only"
+                    : session.spokenResponseMode === "voice_only"
+                    ? "voice_only"
+                    : "always"
+                }
                 onChange={(e) =>
                   void updateSession({
                     spokenResponseMode: e.target.value as typeof session.spokenResponseMode,
                   })
                 }
-                className="mt-1 w-full rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] px-3 py-2 text-sm font-semibold"
+                className="mt-1 w-full rounded-xl border border-[#59777B] bg-[#F8F7F3] px-3 py-2 text-sm font-semibold text-[#132624]"
               >
-                <option value="same_as_input">Same as input language</option>
-                <option value="preferred_language">Always profile preferred language</option>
-                <option value="text_only">Text-only (mute TTS)</option>
+                <option value="always">Always speak responses (default ON — voice & text)</option>
+                <option value="voice_only">Speak only when the user uses voice input</option>
+                <option value="text_only">Text only</option>
               </select>
+              <p className="mt-1 text-[11px] text-[#365257]">
+                In Gemini Live mode, spoken responses include live synchronized written transcripts and automatic audio playback.
+              </p>
             </div>
 
             <label className="flex cursor-pointer items-center gap-2 font-semibold text-[#132624]">
