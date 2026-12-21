@@ -1,52 +1,72 @@
 @import "tailwindcss";
 
 :root {
-  --np-primary: #0f4c45;
-  --np-primary-hover: #0b3a34;
-  --np-primary-soft: #e6f0ee;
-  --np-bg: #f9f7f2;
-  --np-surface: #ffffff;
-  --np-surface-warm: #f1ece3;
-  --np-secondary: #5b756d;
-  --np-secondary-surface: #ebf0ec;
-  --np-terracotta: #c4654a;
-  --np-terracotta-soft: #fbf0ec;
-  --np-accent: #b87a1e;
-  --np-accent-soft: #fdf5e7;
-  --np-danger: #b33a3a;
-  --np-danger-soft: #fceeee;
-  --np-text: #142321;
-  --np-text-muted: #4a5e5a;
-  --np-border: #d9e0dc;
+  /* NIROPATH | Clinical Futurism — Light Theme */
+  --cf-midnight: #082f35;
+  --cf-ocean: #0c444b;
+  --cf-teal: #23afa5;
+  --cf-aqua: #65d6cc;
+  --cf-sky: #63b7dc;
+  --cf-soft-white: #f7fafa;
+  --cf-cool-grey: #e7eeee;
+
+  /* App semantic tokens (mapped for backward compatibility across existing pages) */
+  --np-primary: #0b5f5b;
+  --np-primary-hover: #084946;
+  --np-primary-soft: #e3f5f3;
+  --np-bg: #f3f8f8;
+  --np-surface: rgba(255, 255, 255, 0.92);
+  --np-surface-solid: #ffffff;
+  --np-surface-warm: #e9f2f2;
+  --np-secondary: #2c5156;
+  --np-secondary-surface: #e4eff1;
+  --np-terracotta: #095663;
+  --np-terracotta-soft: #e6f4f7;
+  --np-accent: #8a5300;
+  --np-accent-soft: #fdf4e3;
+  --np-danger: #a62d38;
+  --np-danger-soft: #fdedef;
+  --np-text: #082f35;
+  --np-text-muted: #365257;
+  --np-border: #b8cccc;
+  --np-border-strong: #59777b;
+  --np-glass-border: rgba(8, 47, 53, 0.22);
+  --np-glass-shadow: 0 12px 32px rgba(8, 47, 53, 0.08);
 }
 
 [data-theme="dark"] {
-  --np-primary: #4fb3a7;
-  --np-primary-hover: #6bc5ba;
-  --np-primary-soft: #163330;
-  --np-bg: #0e1716;
-  --np-surface: #152220;
-  --np-surface-warm: #1b2b28;
-  --np-secondary: #8fa8a1;
-  --np-secondary-surface: #192a27;
-  --np-terracotta: #e08b70;
-  --np-terracotta-soft: #2e1f1a;
-  --np-accent: #e2a94f;
-  --np-accent-soft: #2d2516;
-  --np-danger: #e06c6c;
-  --np-danger-soft: #2d1919;
-  --np-text: #f2efe9;
-  --np-text-muted: #a2b5b0;
-  --np-border: #263b37;
+  /* NIROPATH | Clinical Futurism — Dark Theme */
+  --np-primary: #42c9ba;
+  --np-primary-hover: #65d6cc;
+  --np-primary-soft: rgba(66, 201, 186, 0.16);
+  --np-bg: #10191d;
+  --np-surface: rgba(24, 38, 43, 0.92);
+  --np-surface-solid: #18262b;
+  --np-surface-warm: #20343a;
+  --np-secondary: #7ac8e8;
+  --np-secondary-surface: rgba(122, 200, 232, 0.14);
+  --np-terracotta: #7ac8e8;
+  --np-terracotta-soft: rgba(122, 200, 232, 0.14);
+  --np-accent: #f0b44b;
+  --np-accent-soft: rgba(240, 180, 75, 0.16);
+  --np-danger: #f58a94;
+  --np-danger-soft: rgba(245, 138, 148, 0.16);
+  --np-text: #f3fafa;
+  --np-text-muted: #b5ccd0;
+  --np-border: #3a5962;
+  --np-border-strong: #689ea6;
+  --np-glass-border: rgba(101, 214, 204, 0.28);
+  --np-glass-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
 }
 
 [data-contrast="high"] {
   --np-primary: #063b36;
   --np-bg: #ffffff;
   --np-surface: #ffffff;
+  --np-surface-solid: #ffffff;
   --np-text: #000000;
   --np-text-muted: #1f2d2b;
-  --np-border: #132624;
+  --np-border: #082f35;
   --np-accent: #8a5300;
   --np-danger: #8c1414;
 }
@@ -59,8 +79,8 @@
   --color-accent: var(--np-accent);
   --color-danger: var(--np-danger);
   --color-border: var(--np-border);
-  --font-sans: "Manrope", "DM Sans", "Plus Jakarta Sans", "Segoe UI", "Noto Sans Devanagari", "Nirmala UI", system-ui, -apple-system, sans-serif;
-  --font-display: "Georgia", "Cambria", "Noto Serif", serif;
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", "Noto Sans Devanagari", "Nirmala UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Segoe UI", "Noto Sans Devanagari", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
 }
 
@@ -76,20 +96,169 @@ body {
   font-family: var(--font-sans);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(35, 175, 165, 0.08) 0px, transparent 42%),
+    radial-gradient(at 100% 0%, rgba(99, 183, 220, 0.08) 0px, transparent 45%);
+  background-attachment: fixed;
+}
+
+[data-theme="dark"] body {
+  background-image:
+    radial-gradient(at 12% 0%, rgba(66, 201, 186, 0.11) 0px, transparent 45%),
+    radial-gradient(at 92% 10%, rgba(101, 188, 226, 0.09) 0px, transparent 42%);
 }
 
 .font-editorial {
   font-family: var(--font-display);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+  font-weight: 700;
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
+/* Reusable Clinical Futurism Surface Primitives */
+.cf-glass {
+  background: rgba(255, 255, 255, 0.8);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--np-glass-border);
+  box-shadow: var(--np-glass-shadow);
+}
+
+[data-theme="dark"] .cf-glass {
+  background: rgba(24, 38, 43, 0.78);
+  border: 1px solid rgba(101, 214, 204, 0.16);
+}
+
+.cf-glass-dark {
+  background: linear-gradient(145deg, rgba(24, 38, 43, 0.94), rgba(16, 25, 29, 0.97));
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(66, 201, 186, 0.22);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+  color: #eff7f7;
+}
+
+.cf-gradient-btn {
+  background: linear-gradient(135deg, #0b5e5b 0%, #0d6674 52%, #135e82 100%);
+  color: #ffffff;
+  border: 1px solid #084946;
+  box-shadow: 0 8px 22px rgba(8, 47, 53, 0.24);
+  transition: transform 0.18s ease, box-shadow 0.2s ease, opacity 0.2s ease, background 0.2s ease;
+}
+
+.cf-gradient-btn:hover:not(:disabled) {
+  background: linear-gradient(135deg, #084b49 0%, #0a525e 52%, #0e4a66 100%);
+  box-shadow: 0 10px 26px rgba(8, 47, 53, 0.36);
+  transform: translateY(-1px);
+}
+
+.cf-gradient-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+  box-shadow: none;
+}
+
+.cf-chamber {
+  background-color: #06252a;
+  background-image:
+    radial-gradient(circle at 25% 20%, rgba(101, 214, 204, 0.18), transparent 46%),
+    radial-gradient(circle at 80% 78%, rgba(99, 183, 220, 0.16), transparent 50%),
+    linear-gradient(145deg, #051e22 0%, #082f35 45%, #0c444b 100%);
+  color: #f3fafa;
+}
+
+.cf-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(101, 214, 204, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(101, 214, 204, 0.08) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* Preserve dark midnight-teal chamber backdrop when combined with the grid overlay */
+.cf-chamber.cf-grid-overlay {
+  background-color: #06252a;
+  background-image:
+    linear-gradient(to right, rgba(101, 214, 204, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(101, 214, 204, 0.07) 1px, transparent 1px),
+    radial-gradient(circle at 25% 20%, rgba(101, 214, 204, 0.18), transparent 46%),
+    radial-gradient(circle at 80% 78%, rgba(99, 183, 220, 0.16), transparent 50%),
+    linear-gradient(145deg, #051e22 0%, #082f35 45%, #0c444b 100%);
+  background-size: 32px 32px, 32px 32px, 100% 100%, 100% 100%, 100% 100%;
+  background-repeat: repeat, repeat, no-repeat, no-repeat, no-repeat;
+}
+
+.cf-schedule-backdrop {
+  background:
+    radial-gradient(at 0% 0%, rgba(99, 183, 220, 0.2), transparent 48%),
+    radial-gradient(at 100% 100%, rgba(35, 175, 165, 0.15), transparent 46%),
+    linear-gradient(180deg, rgba(247, 250, 250, 0.96), rgba(231, 238, 238, 0.85));
+}
+
+[data-theme="dark"] .cf-schedule-backdrop {
+  background:
+    radial-gradient(at 0% 0%, rgba(101, 188, 226, 0.14), transparent 50%),
+    radial-gradient(at 100% 100%, rgba(66, 201, 186, 0.12), transparent 48%),
+    linear-gradient(180deg, rgba(24, 38, 43, 0.96), rgba(16, 25, 29, 0.98));
+}
+
+/* Light-hardcoded tailwind card adaptation in dark mode */
+[data-theme="dark"] .bg-white {
+  background-color: var(--np-surface-solid);
+}
+[data-theme="dark"] .bg-\[\#F8F7F3\],
+[data-theme="dark"] .bg-\[\#FAF9F6\],
+[data-theme="dark"] .bg-\[\#F7FAFA\] {
+  background-color: #132025;
+}
+[data-theme="dark"] .bg-\[\#EDF2EF\],
+[data-theme="dark"] .bg-\[\#E7EEEE\] {
+  background-color: #1d3036;
+}
+[data-theme="dark"] .border-\[\#D4DFDC\],
+[data-theme="dark"] .border-\[\#D5E3E3\],
+[data-theme="dark"] .border-\[\#E4ECEA\] {
+  border-color: var(--np-border);
+}
+[data-theme="dark"] .border-\[\#59777B\] {
+  border-color: var(--np-border-strong);
+}
+[data-theme="dark"] .text-\[\#132624\],
+[data-theme="dark"] .text-\[\#142321\],
+[data-theme="dark"] .text-\[\#082F35\] {
+  color: var(--np-text);
+}
+[data-theme="dark"] .text-\[\#475E5B\],
+[data-theme="dark"] .text-\[\#4A5E5A\],
+[data-theme="dark"] .text-\[\#5B756D\],
+[data-theme="dark"] .text-\[\#46666B\],
+[data-theme="dark"] .text-\[\#365257\] {
+  color: var(--np-text-muted);
+}
+[data-theme="dark"] .text-\[\#0B5F5B\],
+[data-theme="dark"] .text-\[\#0F6F6A\],
+[data-theme="dark"] .text-\[\#0F5C54\] {
+  color: #65d6cc;
+}
+
 *:focus-visible {
-  outline: 3px solid rgba(15, 76, 69, 0.42);
+  outline: 3px solid #0b5f5b;
   outline-offset: 2px;
+}
+
+[data-theme="dark"] *:focus-visible,
+.cf-chamber *:focus-visible,
+.cf-glass-dark *:focus-visible {
+  outline: 3px solid #65d6cc;
+  outline-offset: 2px;
+}
+
+button:disabled,
+input:disabled,
+select:disabled {
+  cursor: not-allowed;
 }
 
 @media (prefers-reduced-motion: reduce) {

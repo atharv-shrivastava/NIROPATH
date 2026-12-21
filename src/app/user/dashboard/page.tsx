@@ -20,6 +20,7 @@ import { CareOrbitExperience } from "@/components/orbit/CareOrbitExperience";
 import { RobotCompanionAvatar } from "@/components/assistant/RobotCompanionAvatar";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import type {
   FamilyProfileRecord,
   PlatformAdCampaign,
@@ -31,7 +32,8 @@ const OFFLINE_CACHE_KEY = "niropath_patient_offline_snapshot_v1";
 
 function PatientCarePortalInner() {
   const { demoUser } = useDemoAuth();
-  const { prefersReducedMotion, setAssistantOpen } = useSession();
+  const { session, prefersReducedMotion, setAssistantOpen } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.home;
 
   const [ads, setAds] = useState<PlatformAdCampaign[]>([]);
   const [announcements, setAnnouncements] = useState<PlatformAnnouncement[]>([]);
@@ -168,62 +170,53 @@ function PatientCarePortalInner() {
         </div>
       )}
 
-      {/* 1. Personalised Welcome & Animated Robot Companion */}
-      <section
-        className="overflow-hidden rounded-3xl border px-5 py-6 sm:px-8 sm:py-8"
-        style={{
-          borderColor: "var(--np-border)",
-          backgroundColor: "var(--np-surface)",
-        }}
-      >
+      {/* 1. Personalised Clinical Futurism Welcome & Animated Robot Companion */}
+      <section className="cf-chamber cf-grid-overlay overflow-hidden rounded-3xl border border-[#65D6CC]/25 px-5 py-6 text-white shadow-[0_24px_55px_rgba(8,47,53,0.24)] sm:px-8 sm:py-8">
         <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12">
           <div className="space-y-4 md:col-span-8">
-            <p
-              className="text-xs font-semibold uppercase tracking-[0.14em]"
-              style={{ color: "var(--np-terracotta)" }}
-            >
-              NIROPATH Care Portal · Patient & Family Workspace
-            </p>
-            <h1 className="font-editorial text-3xl leading-tight sm:text-4xl" style={{ color: "var(--np-text)" }}>
-              Good to see you, {firstName}.<br />
-              Everything for calmer care, in one place.
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#65D6CC]/55 bg-[#082F35]/90 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#8FE7DF]">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.badge}
+            </span>
+            <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl">
+              {t.greetingSuffix}, {firstName}.
+              <br />
+              <span className="bg-gradient-to-r from-[#8FE7DF] to-[#87D2F0] bg-clip-text text-transparent">
+                {t.heroTitle}
+              </span>
             </h1>
-            <p className="max-w-xl text-sm leading-relaxed" style={{ color: "var(--np-text-muted)" }}>
-              Explore your 3D Care Orbit, talk to <strong>NIROPATH Bot</strong> (EN / हिन्दी / Hinglish), locate hospitals on <strong>HealthMap</strong>, compare bills fairly, or calculate true family out-of-pocket expenses.
+            <p className="max-w-xl text-sm leading-relaxed text-[#E2F2F0]">
+              {t.heroDesc}
             </p>
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 onClick={() => setAssistantOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white"
-                style={{ backgroundColor: "var(--np-primary)" }}
+                className="cf-gradient-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                Open Full-Screen AI Navigator
+                {t.openAiBtn}
               </button>
               <Link
                 href="/healthmap"
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold"
-                style={{ borderColor: "var(--np-border)", backgroundColor: "var(--np-bg)" }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#65D6CC]/80 bg-[#0B3C42]/92 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#8FE7DF] hover:bg-[#135159]"
               >
-                <MapPin className="h-4 w-4" aria-hidden="true" />
-                Open HealthMap
+                <MapPin className="h-4 w-4 text-[#8FE7DF]" aria-hidden="true" />
+                {t.healthMapBtn}
               </Link>
               <Link
                 href="/guardian"
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold"
-                style={{ borderColor: "var(--np-border)", backgroundColor: "var(--np-bg)" }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#F0B44B]/80 bg-[#0B3C42]/92 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#F7CD7B] hover:bg-[#135159]"
               >
-                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
-                Fair-Bill AI
+                <ShieldAlert className="h-4 w-4 text-[#F5C569]" aria-hidden="true" />
+                {t.fairBillBtn}
               </Link>
               <Link
                 href="/intelligence"
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold"
-                style={{ borderColor: "var(--np-primary)", backgroundColor: "var(--np-primary-soft)", color: "var(--np-primary)" }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#8FE7DF]/75 bg-[#0D4A50]/92 px-4 py-2.5 text-sm font-semibold text-[#C8F7F2] transition hover:bg-[#156068]"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                Intelligence Hub (ML / Reports / Trust)
+                {t.hubBtn}
               </Link>
             </div>
           </div>
@@ -303,15 +296,15 @@ function PatientCarePortalInner() {
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--np-terracotta)" }}>
-              Beyond the Hospital Bill
+              {t.calcEyebrow}
             </p>
-            <h2 className="font-editorial text-2xl">True Out-of-Pocket Calculator</h2>
+            <h2 className="font-editorial text-2xl">{t.calcTitle}</h2>
             <p className="text-xs" style={{ color: "var(--np-text-muted)" }}>
-              Combine medical estimates with travel, attendant stay, food, and estimated income loss. Values distinguish entered vs estimated amounts.
+              {t.calcDesc}
             </p>
           </div>
           <Link href="/cost-intelligence" className="text-xs font-semibold hover:underline" style={{ color: "var(--np-primary)" }}>
-            Full Cost Intelligence <ArrowRight className="inline h-3.5 w-3.5" />
+            {t.calcLink} <ArrowRight className="inline h-3.5 w-3.5" />
           </Link>
         </div>
 

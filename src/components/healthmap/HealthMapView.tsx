@@ -348,8 +348,9 @@ export function HealthMapView({
           if (providers.length === 1) {
             map.flyTo({
               center: [providers[0].coordinates.lng, providers[0].coordinates.lat],
-              zoom: 13.5,
-              duration: 450,
+              zoom: 13.8,
+              pitch: 38,
+              duration: 550,
             });
           } else {
             map.fitBounds(bounds, {

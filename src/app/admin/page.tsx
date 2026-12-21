@@ -4,12 +4,14 @@ import React, { useEffect, useState } from "react";
 import { Activity, CheckCircle2, Flag, ShieldCheck } from "lucide-react";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import type { AdminAuditEntry } from "@/lib/store";
 import type { AnalyticsEvent, ApiErrorContract, ProviderCard } from "@/lib/types";
 import { Card, ErrorBanner, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 
 export default function AdminPortalPage() {
   const { session } = useSession();
+  const admStrings = getStrings(session?.language ?? "en").pages.admin;
   const [providers, setProviders] = useState<ProviderCard[]>([]);
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   const [auditLog, setAuditLog] = useState<AdminAuditEntry[]>([]);
@@ -79,10 +81,10 @@ export default function AdminPortalPage() {
       <div>
         <StatusChip label={`Governance Console · Current Role: ${session?.role}`} tone="sage" />
         <h1 className="mt-2 text-2xl font-bold text-[#132624]">
-          Platform Administration & Governance
+          {admStrings.title}
         </h1>
         <p className="mt-1 text-sm text-[#475E5B]">
-          Provider verification, data-source freshness, feature flags, AI/model health, consent/audit trails, and minimized telemetry. Privileged mutations enforce backend role checks and require an audit reason.
+          {admStrings.subtitle}
         </p>
       </div>
 

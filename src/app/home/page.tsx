@@ -5,11 +5,14 @@ import Link from "next/link";
 import { ArrowRight, Calculator, Calendar, Compass, ShieldAlert, Sparkles } from "lucide-react";
 import { CareOrbitExperience } from "@/components/orbit/CareOrbitExperience";
 import { RobotCompanionAvatar } from "@/components/assistant/RobotCompanionAvatar";
+import { GlassPanel, MetricCard } from "@/components/clinical-futurism/DesignSystem";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 
 export default function HomeWorkspace() {
   const { session, prefersReducedMotion, setAssistantOpen } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.home;
   const [unresolvedCount, setUnresolvedCount] = useState(4);
   const [docCount, setDocCount] = useState(2);
 
@@ -48,57 +51,39 @@ export default function HomeWorkspace() {
 
   return (
     <div className="space-y-10">
-      {/* 1. Editorial Welcome & Ghibli-Inspired Companion Hero */}
-      <section
-        aria-label="Welcome and AI Companion"
-        className="overflow-hidden rounded-3xl border px-5 py-6 sm:px-8 sm:py-8"
-        style={{
-          borderColor: "var(--np-border)",
-          backgroundColor: "var(--np-surface)",
-        }}
-      >
+      {/* 1. Clinical Futurism Command Hero & Animated Companion */}
+      <GlassPanel variant="chamber" className="cf-grid-overlay overflow-hidden px-5 py-6 sm:px-8 sm:py-8">
         <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-12">
           <div className="space-y-4 md:col-span-8">
-            <p
-              className="text-xs font-semibold uppercase tracking-[0.14em]"
-              style={{ color: "var(--np-terracotta)" }}
-            >
-              NIROPATH Care Portal
-            </p>
-            <h1
-              className="font-editorial text-3xl leading-tight sm:text-4xl lg:text-5xl"
-              style={{ color: "var(--np-text)" }}
-            >
-              Good to see you, {firstName}.<br />
-              Healthcare, made calmer and clearer.
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#65D6CC]/55 bg-[#082F35]/90 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#8FE7DF]">
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {t.badge}
+            </span>
+            <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+              {t.greetingSuffix}, {firstName}.
+              <br />
+              <span className="bg-gradient-to-r from-[#8FE7DF] to-[#87D2F0] bg-clip-text text-transparent">
+                {t.heroTitle}
+              </span>
             </h1>
-            <p
-              className="max-w-xl text-sm leading-relaxed sm:text-base"
-              style={{ color: "var(--np-text-muted)" }}
-            >
-              Say hello to <strong>NIROPATH Bot</strong>, your friendly AI healthcare companion — chat naturally in English, Hindi, or Hinglish, explore the Care Orbit below, or review quotes and bills without the usual guesswork.
+            <p className="max-w-xl text-sm leading-relaxed text-[#E2F2F0] sm:text-base">
+              {t.heroDesc}
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setAssistantOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-95"
-                style={{ backgroundColor: "var(--np-primary)" }}
+                className="cf-gradient-btn inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-bold"
               >
                 <Sparkles className="h-4 w-4" aria-hidden="true" />
-                Chat with NIROPATH Bot
+                {t.chatBtn}
               </button>
               <Link
                 href="/healthmap"
-                className="inline-flex items-center gap-1.5 rounded-full border px-4 py-2.5 text-sm font-semibold transition hover:opacity-90"
-                style={{
-                  borderColor: "var(--np-border)",
-                  color: "var(--np-text)",
-                  backgroundColor: "var(--np-bg)",
-                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#65D6CC]/80 bg-[#0B3C42]/92 px-4 py-2.5 text-sm font-semibold text-white transition hover:border-[#8FE7DF] hover:bg-[#135159]"
               >
-                <Compass className="h-4 w-4" aria-hidden="true" />
-                Open HealthMap
+                <Compass className="h-4 w-4 text-[#8FE7DF]" aria-hidden="true" />
+                {t.healthMapBtn}
               </Link>
             </div>
           </div>
@@ -110,7 +95,7 @@ export default function HomeWorkspace() {
             />
           </div>
         </div>
-      </section>
+      </GlassPanel>
 
       {/* 2. Signature Interactive 3D Care Orbit (with 2D Accessible Fallback) */}
       <CareOrbitExperience
@@ -119,66 +104,37 @@ export default function HomeWorkspace() {
         nextMilestoneTitle="Biometry & IOL Consult · 22 Dec"
       />
 
-      {/* 3. Asymmetric Editorial Snapshot (Not 12 identical boxes!) */}
+      {/* 3. Financial & Care Summary */}
       <section aria-label="Your active care summary" className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Left Feature Composition: Fair-Bill / CareCost Guardian */}
-        <div
-          className="flex flex-col justify-between rounded-3xl border p-6 lg:col-span-7"
-          style={{
-            borderColor: "var(--np-border)",
-            backgroundColor: "var(--np-surface-warm)",
-          }}
-        >
+        <GlassPanel variant="dark" className="flex flex-col justify-between lg:col-span-7">
           <div>
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--np-terracotta)" }}>
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#65D6CC]">
               <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               CareCost Guardian · Quote-to-Bill Review
             </div>
-            <h2 className="font-editorial mt-2 text-2xl sm:text-3xl" style={{ color: "var(--np-text)" }}>
+            <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               {unresolvedCount} line items ready for a calm, neutral review.
             </h2>
-            <p className="mt-2 max-w-lg text-sm" style={{ color: "var(--np-text-muted)" }}>
+            <p className="mt-2 max-w-lg text-sm text-[#A9C5C8]">
               Compare NetraJyoti&apos;s earlier quotation directly against the final invoice with deterministic arithmetic and editable OCR fields.
             </p>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-end justify-between gap-4 border-t pt-4" style={{ borderColor: "var(--np-border)" }}>
-            <div className="flex flex-wrap gap-6">
-              <div>
-                <span className="text-[11px] uppercase tracking-wide" style={{ color: "var(--np-text-muted)" }}>
-                  Quoted
-                </span>
-                <p className="tabular-nums text-xl font-bold" style={{ color: "var(--np-text)" }}>
-                  {formatINR(28500)}
-                </p>
-              </div>
-              <div>
-                <span className="text-[11px] uppercase tracking-wide" style={{ color: "var(--np-text-muted)" }}>
-                  Final Bill
-                </span>
-                <p className="tabular-nums text-xl font-bold" style={{ color: "var(--np-text)" }}>
-                  {formatINR(31365)}
-                </p>
-              </div>
-              <div>
-                <span className="text-[11px] uppercase tracking-wide" style={{ color: "var(--np-terracotta)" }}>
-                  Difference
-                </span>
-                <p className="tabular-nums text-xl font-bold" style={{ color: "var(--np-terracotta)" }}>
-                  +{formatINR(2865)}
-                </p>
-              </div>
-            </div>
+          <div className="mt-6 grid grid-cols-3 gap-3">
+            <MetricCard dark accent="sky" label="Quoted" value={formatINR(28500)} />
+            <MetricCard dark accent="aqua" label="Final Bill" value={formatINR(31365)} />
+            <MetricCard dark accent="amber" label="Variance" value={`+${formatINR(2865)}`} />
+          </div>
 
+          <div className="mt-5 flex justify-end border-t border-white/10 pt-4">
             <Link
               href="/guardian"
-              className="inline-flex items-center gap-1.5 text-sm font-semibold hover:underline"
-              style={{ color: "var(--np-primary)" }}
+              className="inline-flex items-center gap-1.5 text-sm font-bold text-[#65D6CC] hover:underline"
             >
               Review line by line <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Link>
           </div>
-        </div>
+        </GlassPanel>
 
         {/* Right Editorial Ledger: Upcoming Visit & Saved Estimate */}
         <div

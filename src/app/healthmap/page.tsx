@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { HealthMapView } from "@/components/healthmap/HealthMapView";
 import { useSession } from "@/components/providers/SessionProvider";
+import { getStrings } from "@/lib/i18n";
 import { Card, EmptyState, ErrorBanner, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 import { formatINR } from "@/lib/format";
 import { buildGoogleMapsDirectionsUrl, buildOsmDirectionsUrl } from "@/lib/geo";
@@ -85,7 +86,8 @@ function toMapCard(f: RealFacilityRecord): ProviderCard {
 }
 
 export default function HealthMapPage() {
-  const { setAssistantOpen } = useSession();
+  const { session, setAssistantOpen } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.healthmap;
   const [facilities, setFacilities] = useState<RealFacilityRecord[]>([]);
   const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -248,10 +250,10 @@ export default function HealthMapPage() {
             Real Location-Based Healthcare Discovery
           </p>
           <h1 className="font-editorial text-2xl sm:text-3xl" style={{ color: "var(--np-text)" }}>
-            NIROPATH HealthMap
+            {t.title}
           </h1>
           <p className="mt-1 max-w-2xl text-sm" style={{ color: "var(--np-text-muted)" }}>
-            Queries genuine community-mapped facilities via OpenStreetMap Overpass API and Admin-verified Partner Hub submissions. Missing phone numbers, hours, prices, or PM-JAY statuses are shown honestly — never fabricated.
+            {t.subtitle}
           </p>
         </div>
 
@@ -263,7 +265,7 @@ export default function HealthMapPage() {
             style={{ backgroundColor: "var(--np-primary)" }}
           >
             <LocateFixed className="h-3.5 w-3.5" aria-hidden="true" />
-            {locationStatus === "locating" ? "Detecting GPS…" : "Use My Location (GPS)"}
+            {locationStatus === "locating" ? "Detecting GPS…" : t.useGpsBtn}
           </button>
           <button
             type="button"
@@ -271,7 +273,7 @@ export default function HealthMapPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold"
             style={{ borderColor: "var(--np-border)", backgroundColor: "var(--np-surface)" }}
           >
-            <Sparkles className="h-3.5 w-3.5" /> Ask AI Navigator
+            <Sparkles className="h-3.5 w-3.5" /> {t.askAiBtn}
           </button>
         </div>
       </div>

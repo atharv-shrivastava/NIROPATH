@@ -1,27 +1,31 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, LogOut, ShieldCheck } from "lucide-react";
+import { CheckCircle2, LogOut, Moon, ShieldCheck, Sun } from "lucide-react";
 import { useSession } from "@/components/providers/SessionProvider";
 import { Card, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 import { formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
+import { setAppTheme, useAppTheme } from "@/lib/theme";
 import type { AppLanguage } from "@/lib/types";
 
 export default function SettingsPage() {
   const { session, loading, updateSession } = useSession();
+  const theme = useAppTheme();
   const [onboardingStep, setOnboardingStep] = useState(1);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   if (loading || !session) return <SkeletonCard lines={6} />;
+  const t = getStrings(session.language).pages.settings;
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-[#132624]">
-          Settings, Language, Accessibility & Consent
+          {t.title}
         </h1>
         <p className="mt-1 text-sm text-[#475E5B]">
-          Manage profile onboarding, English/Hindi/Hinglish voice preferences, accessibility modes, session expiry, and consent receipts.
+          {t.subtitle}
         </p>
       </div>
 
@@ -39,7 +43,7 @@ export default function SettingsPage() {
       <Card>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="text-base font-bold text-[#132624]">Session & Identity</h2>
+            <h2 className="text-base font-bold text-[#132624]">{t.sessionTitle}</h2>
             <p className="mt-1 text-xs text-[#475E5B]">
               Signed in as <strong>{session.userName}</strong> · Role: <strong>{session.role}</strong> · Session expires:{" "}
               <strong>{formatShortDate(session.sessionExpiresAt)}</strong>
@@ -57,7 +61,7 @@ export default function SettingsPage() {
             className="inline-flex items-center gap-1.5 self-start rounded-xl border border-[#E7B7B7] bg-[#FCEEEE] px-3 py-2 text-xs font-semibold text-[#8E2323]"
           >
             <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            Sign Out
+            {t.signOutBtn}
           </button>
         </div>
       </Card>
@@ -67,7 +71,7 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-[#132624]">
-              Patient Profile & Optional Onboarding
+              {t.onboardingTitle}
             </h2>
             <p className="text-xs text-[#475E5B]">
               Health profile fields are optional unless needed for a requested scheme or estimate. AI provides navigation support, not clinical diagnosis.
@@ -120,11 +124,11 @@ export default function SettingsPage() {
       {/* Language & Voice Preferences (PRD 7.6 & 13.3) */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Card>
-          <h2 className="text-base font-bold text-[#132624]">Language & Voice Settings</h2>
+          <h2 className="text-base font-bold text-[#132624]">{t.langVoiceTitle}</h2>
           <div className="mt-3 space-y-3 text-xs">
             <div>
               <label htmlFor="pref-lang" className="block font-semibold text-[#475E5B]">
-                MVP Conversation Language
+                {t.mvpLangLabel}
               </label>
               <select
                 id="pref-lang"
@@ -143,7 +147,7 @@ export default function SettingsPage() {
 
             <div>
               <label htmlFor="spoken-mode" className="block font-semibold text-[#475E5B]">
-                Spoken Response Mode
+                {t.spokenModeLabel}
               </label>
               <select
                 id="spoken-mode"
@@ -168,7 +172,7 @@ export default function SettingsPage() {
                 onChange={(e) => void updateSession({ codeSwitchingEnabled: e.target.checked })}
                 className="h-4 w-4 accent-[#0F5C54]"
               />
-              Allow EN/HI code-switching (Hinglish)
+              {t.codeSwitchLabel}
             </label>
 
             <label className="flex cursor-pointer items-center gap-2 font-semibold text-[#132624]">
@@ -178,17 +182,17 @@ export default function SettingsPage() {
                 onChange={(e) => void updateSession({ sharedDeviceMode: e.target.checked })}
                 className="h-4 w-4 accent-[#0F5C54]"
               />
-              Shared/public device guard (never auto-read private data aloud)
+              {t.sharedDeviceLabel}
             </label>
           </div>
         </Card>
 
         {/* Accessibility Settings (PRD 13.2) */}
         <Card>
-          <h2 className="text-base font-bold text-[#132624]">Accessibility & Display Controls</h2>
+          <h2 className="text-base font-bold text-[#132624]">{t.accessibilityTitle}</h2>
           <div className="mt-3 space-y-3 text-xs">
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#E4ECEA] p-3 font-semibold">
-              <span>2D Accessible Orbit Mode (bypass WebGL 3D)</span>
+              <span>{t.orbit2DLabel}</span>
               <input
                 type="checkbox"
                 checked={session.orbit2DMode}
@@ -198,7 +202,7 @@ export default function SettingsPage() {
             </label>
 
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#E4ECEA] p-3 font-semibold">
-              <span>Reduced Motion (pause orbit & avatar animations)</span>
+              <span>{t.reducedMotionLabel}</span>
               <input
                 type="checkbox"
                 checked={session.reducedMotionOverride}
@@ -208,7 +212,7 @@ export default function SettingsPage() {
             </label>
 
             <label className="flex cursor-pointer items-center justify-between rounded-xl border border-[#E4ECEA] p-3 font-semibold">
-              <span>High-Contrast Mode</span>
+              <span>{t.highContrastLabel}</span>
               <input
                 type="checkbox"
                 checked={session.highContrast}
@@ -216,6 +220,37 @@ export default function SettingsPage() {
                 className="h-4 w-4 accent-[#0F5C54]"
               />
             </label>
+
+            <div className="flex items-center justify-between rounded-xl border border-[var(--np-border)] p-3 font-semibold">
+              <span className="flex items-center gap-2">
+                {theme === "dark" ? (
+                  <Moon className="h-4 w-4 text-[#42C9BA]" aria-hidden="true" />
+                ) : (
+                  <Sun className="h-4 w-4 text-[#C98620]" aria-hidden="true" />
+                )}
+                Clinical Futurism Theme
+              </span>
+              <div className="flex rounded-lg border border-[var(--np-border)] bg-[var(--np-surface-warm)] p-0.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setAppTheme("light")}
+                  className={`rounded-md px-2.5 py-1 font-bold transition ${
+                    theme === "light" ? "bg-[#082F35] text-white" : "text-[var(--np-text-muted)]"
+                  }`}
+                >
+                  Light
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAppTheme("dark")}
+                  className={`rounded-md px-2.5 py-1 font-bold transition ${
+                    theme === "dark" ? "bg-[#42C9BA] text-[#082F35]" : "text-[var(--np-text-muted)]"
+                  }`}
+                >
+                  Dark
+                </button>
+              </div>
+            </div>
           </div>
         </Card>
       </div>
@@ -224,7 +259,7 @@ export default function SettingsPage() {
       <Card>
         <h2 className="flex items-center gap-1.5 text-base font-bold text-[#132624]">
           <ShieldCheck className="h-4 w-4 text-[#0F5C54]" aria-hidden="true" />
-          Consent Receipts & Privacy Controls
+          {t.consentsTitle}
         </h2>
         <div className="mt-3 space-y-2.5">
           {session.consents.map((c) => {

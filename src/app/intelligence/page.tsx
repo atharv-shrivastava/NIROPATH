@@ -13,7 +13,9 @@ import {
   ShieldAlert,
   Sparkles,
 } from "lucide-react";
+import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import type {
   CostPredictionRecord,
   ModelMetrics,
@@ -50,6 +52,16 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function IntelligenceHubPage() {
+  const { session } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.intelligence;
+  const localizedTabs: { id: TabId; label: string; icon: React.ReactNode }[] = [
+    { id: "reports", label: t.tabs.reports, icon: TABS[0].icon },
+    { id: "ml", label: t.tabs.ml, icon: TABS[1].icon },
+    { id: "recommend", label: t.tabs.recommend, icon: TABS[2].icon },
+    { id: "sources", label: t.tabs.sources, icon: TABS[3].icon },
+    { id: "credibility", label: t.tabs.credibility, icon: TABS[4].icon },
+    { id: "privacy", label: t.tabs.privacy, icon: TABS[5].icon },
+  ];
   const [tab, setTab] = useState<TabId>("reports");
 
   // Req 1 & 2: Medical Reports + OCR
@@ -277,10 +289,10 @@ export default function IntelligenceHubPage() {
             Integrated Hackathon Intelligence Suite
           </p>
           <h1 className="font-editorial text-2xl sm:text-3xl" style={{ color: "var(--np-text)" }}>
-            NIROPATH Intelligence Hub
+            {t.title}
           </h1>
           <p className="mt-1 text-sm" style={{ color: "var(--np-text-muted)" }}>
-            Shared engines backing the Universal AI Navigator, Care Portal, Control Centre, and Partner Hub — synthetic, estimated, snapshot, and live sources are always labelled honestly.
+            {t.subtitle}
           </p>
         </div>
         <Link
@@ -294,20 +306,20 @@ export default function IntelligenceHubPage() {
 
       {/* Tab Bar */}
       <div className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
+        {localizedTabs.map((item) => (
           <button
-            key={t.id}
+            key={item.id}
             type="button"
-            onClick={() => setTab(t.id)}
+            onClick={() => setTab(item.id)}
             className="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-xs font-semibold transition"
             style={{
-              borderColor: tab === t.id ? "var(--np-primary)" : "var(--np-border)",
-              backgroundColor: tab === t.id ? "var(--np-primary)" : "var(--np-surface)",
-              color: tab === t.id ? "#FFFFFF" : "var(--np-text)",
+              borderColor: tab === item.id ? "var(--np-primary)" : "var(--np-border)",
+              backgroundColor: tab === item.id ? "var(--np-primary)" : "var(--np-surface)",
+              color: tab === item.id ? "#FFFFFF" : "var(--np-text)",
             }}
           >
-            {t.icon}
-            <span>{t.label}</span>
+            {item.icon}
+            <span>{item.label}</span>
           </button>
         ))}
       </div>

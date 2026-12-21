@@ -3,13 +3,17 @@
 import React, { useCallback, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ExternalLink, LocateFixed, MapPin, Navigation, PhoneCall, WifiOff } from "lucide-react";
+import { useSession } from "@/components/providers/SessionProvider";
 import { buildGoogleMapsDirectionsUrl, buildOsmDirectionsUrl } from "@/lib/geo";
+import { getStrings } from "@/lib/i18n";
 import { REFERENCE_CITY_PRESETS, type RealFacilityRecord } from "@/lib/real-data/types";
 import { Card, StatusChip } from "@/components/ui/Primitives";
 
 const OFFLINE_ER_KEY = "niropath_offline_emergency_snapshot_v1";
 
 export default function EmergencyPage() {
+  const { session } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.emergency;
   const [facilities, setFacilities] = useState<RealFacilityRecord[]>(() => {
     if (typeof window === "undefined") return [];
     try {
@@ -80,19 +84,19 @@ export default function EmergencyPage() {
         <div className="flex items-start gap-3">
           <AlertTriangle className="mt-1 h-7 w-7 shrink-0" aria-hidden="true" />
           <div>
-            <StatusChip label="Emergency-First Priority Mode" tone="danger" />
-            <h1 className="mt-2 text-2xl font-extrabold">Seek Immediate Emergency Medical Care</h1>
+            <StatusChip label={t.badge} tone="danger" />
+            <h1 className="mt-2 text-2xl font-extrabold">{t.title}</h1>
             <p className="mt-1 text-sm">
-              Cost shopping and non-urgent questionnaires are suppressed. NIROPATH never fabricates hospital bed capacity, ICU availability, doctor attendance, or ambulance ETAs.
+              {t.subtitle}
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               <a href="tel:108" className="inline-flex items-center gap-2 rounded-xl bg-[#B83B3B] px-5 py-3 text-sm font-bold text-white hover:bg-[#8E2323]">
                 <PhoneCall className="h-4 w-4" aria-hidden="true" />
-                Call 108 (Ambulance)
+                {t.call108}
               </a>
               <a href="tel:112" className="inline-flex items-center gap-2 rounded-xl border border-[#B83B3B] bg-white px-5 py-3 text-sm font-bold text-[#8E2323]">
                 <PhoneCall className="h-4 w-4" aria-hidden="true" />
-                Call 112 (National Emergency)
+                {t.call112}
               </a>
             </div>
           </div>
@@ -103,10 +107,10 @@ export default function EmergencyPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[#132624]">
-              Real Emergency-Tagged Facilities (`emergency=yes` or Verified Partner)
+              {t.facilitiesTitle}
             </h2>
             <p className="mt-0.5 text-xs text-[#855207]">
-              Only facilities explicitly tagged emergency-capable in OpenStreetMap or Admin-verified are shown. Call before travelling if safe.
+              {t.facilitiesNote}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -115,7 +119,7 @@ export default function EmergencyPage() {
               onClick={detectLocation}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C54] px-3.5 py-2 text-xs font-semibold text-white"
             >
-              <LocateFixed className="h-3.5 w-3.5" /> Find Near Me (GPS)
+              <LocateFixed className="h-3.5 w-3.5" /> {t.findNearMe}
             </button>
             <select
               aria-label="Manual city for emergency lookup"

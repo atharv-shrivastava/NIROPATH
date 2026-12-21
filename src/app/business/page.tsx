@@ -11,6 +11,8 @@ import {
   ShieldCheck,
   Users,
 } from "lucide-react";
+import { useSession } from "@/components/providers/SessionProvider";
+import { getStrings } from "@/lib/i18n";
 import { Card, StatusChip } from "@/components/ui/Primitives";
 
 const REVENUE_STREAMS = [
@@ -114,6 +116,9 @@ const AD_SAFEGUARDS = [
 ];
 
 export default function BusinessModelPage() {
+  const { session } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.business;
+
   return (
     <div className="space-y-8">
       {/* Editorial Header */}
@@ -132,13 +137,13 @@ export default function BusinessModelPage() {
           className="font-editorial mt-3 text-3xl leading-tight sm:text-4xl"
           style={{ color: "var(--np-text)" }}
         >
-          Business Model &amp; Revenue Strategy
+          {t.title}
         </h1>
         <p
           className="mt-2 max-w-2xl text-sm leading-relaxed sm:text-base"
           style={{ color: "var(--np-text-muted)" }}
         >
-          <strong>Core Principle:</strong> Essential healthcare navigation remains accessible to patients, families, and caregivers, while institutional customers finance the platform through software subscriptions and enterprise partnerships.
+          {t.subtitle}
         </p>
         <p
           className="mt-3 rounded-xl border px-3.5 py-2 text-xs font-medium"

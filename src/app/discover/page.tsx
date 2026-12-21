@@ -6,11 +6,13 @@ import { Calendar, CheckSquare, MapPin, Phone, Search, ShieldCheck, Square } fro
 import { useSession } from "@/components/providers/SessionProvider";
 import { Card, EmptyState, ErrorBanner, ProvenanceBadge, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 import { formatAmountTypeLabel, formatINR, formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import { REFERENCE_CITY_PRESETS } from "@/lib/real-data/types";
 import type { ProviderCard } from "@/lib/types";
 
 export default function DiscoverPage() {
-  const { setAssistantOpen } = useSession();
+  const { session, setAssistantOpen } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.discover;
   const [providers, setProviders] = useState<ProviderCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -98,9 +100,9 @@ export default function DiscoverPage() {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-[#132624]">Discover Healthcare</h1>
+          <h1 className="text-2xl font-bold text-[#132624]">{t.title}</h1>
           <p className="mt-1 text-sm text-[#475E5B]">
-            Synchronized facility map and accessible list with verified source timestamps and scheme empanelment status.
+            {t.subtitle}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -109,13 +111,13 @@ export default function DiscoverPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#0F5C54] bg-white px-4 py-2 text-xs font-semibold text-[#0F5C54] hover:bg-[#E6F2F0]"
           >
             <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-            Open Interactive HealthMap
+            {t.openHealthMap}
           </Link>
           <Link
             href={`/compare?ids=${compareIds.join(",")}`}
             className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C54] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4640]"
           >
-            Compare Selected ({compareIds.length})
+            {t.compareSelected} ({compareIds.length})
           </Link>
         </div>
       </div>
@@ -129,7 +131,7 @@ export default function DiscoverPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search cardiology, cataract, lab, hospital…"
+              placeholder={t.searchPlaceholder}
               aria-label="Search specialty, treatment, hospital or lab"
               className="w-full rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] py-2 pl-9 pr-3 text-sm text-[#132624]"
             />

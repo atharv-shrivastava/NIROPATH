@@ -24,7 +24,10 @@ import {
 } from "lucide-react";
 import { RoleGuard } from "@/components/auth/RoleGuard";
 import { useDemoAuth } from "@/components/auth/DemoAuthProvider";
+import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
+import type { AppLanguage } from "@/lib/types";
 import type {
   AdCategory,
   AdPlacement,
@@ -108,6 +111,9 @@ const SIDEBAR_ITEMS: { id: AdminSection; label: string; icon: React.ReactNode }[
 function AdminDashboardInner() {
   const router = useRouter();
   const { demoUser, logoutDemo } = useDemoAuth();
+  const { session, updateSession } = useSession();
+  const lang = session?.language ?? "en";
+  const adminStrings = getStrings(lang).pages.admin;
   const [section, setSection] = useState<AdminSection>("overview");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [data, setData] = useState<AdminPayload | null>(null);
@@ -357,11 +363,25 @@ function AdminDashboardInner() {
                 {SIDEBAR_ITEMS.find((s) => s.id === section)?.label}
               </h1>
               <p className="text-[11px] text-[#5B756D]">
-                NIROPATH Control Centre · Metrics reflect actual database & registry records only
+                {adminStrings.title} · {adminStrings.subtitle}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 rounded-lg border border-[#DCE2DF] bg-[#F5F4F0] p-0.5 text-[11px] font-semibold">
+              {(["en", "hi", "hinglish"] as AppLanguage[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => void updateSession({ language: code })}
+                  className={`rounded px-2 py-0.5 ${
+                    lang === code ? "bg-[#0F5C54] text-white" : "text-[#142321]"
+                  }`}
+                >
+                  {code === "hi" ? "हिन्दी" : code === "hinglish" ? "Hinglish" : "EN"}
+                </button>
+              ))}
+            </div>
             <StatusChip label="Admin Governance" tone="teal" />
             <button
               type="button"

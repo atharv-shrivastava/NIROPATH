@@ -26,3 +26,5 @@ All documentation is kept separate from application source code (`src/`) in this
 | 17 | [Unified Login & Three-Dashboard Architecture](./17-three-dashboard-multi-role-architecture.md) | Single `/login`, 7 fictional demo accounts, Control Centre, Care Portal, Partner Hub (5 org subtypes) |
 | 18 | [All Nine Hackathon Requirements Traceability](./18-nine-hackathon-requirements-traceability.md) | End-to-end matrix for OCR, Report Summary, ML Cost, Recommender, Journey, Public Data, Emergency, Trust & Privacy |
 | 19 | [Real Location-Based Data Integration Report](./19-real-location-data-integration-report.md) | Mock-data audit removal, live Overpass API integration, Partner/Admin approval flow, API & honest-gaps report |
+| 20 | [Direct Gemini API Multilingual & TTS](./20-gemini-multilingual-tts.md) | Centralized `en`/`hi`/`hinglish` i18n, Gemini `v1beta/interactions` (`gemini-3.8-flash-lite-tts`), WAV audio + Web Audio lip-sync |
+| 21 | [Clinical Futurism UI & Interactive 3D](./21-clinical-futurism-ui-and-3d.md) | Design system tokens, light/dark theme hook, lazy Three.js 3D scenes, exact 2D charts & redesigned routes |

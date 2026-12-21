@@ -4,6 +4,28 @@ import React, { createContext, useCallback, useContext, useEffect, useState, use
 import { trackEvent } from "@/lib/analytics-client";
 import type { AppLanguage, SessionState, UserRole } from "@/lib/types";
 
+const LANG_STORAGE_KEY = "niropath_language_v1";
+
+function readStoredLanguage(): AppLanguage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const val = window.localStorage.getItem(LANG_STORAGE_KEY);
+    if (val === "en" || val === "hi" || val === "hinglish") return val;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeStoredLanguage(lang: AppLanguage) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+  } catch {
+    // ignore
+  }
+}
+
 function subscribeReducedMotion(callback: () => void) {
   if (typeof window === "undefined") return () => {};
   const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -65,7 +87,20 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const res = await fetch("/api/session", { cache: "no-store" });
       if (res.ok) {
         const data = (await res.json()) as { session: SessionState };
-        setSession(data.session);
+        const storedLang = readStoredLanguage();
+        if (storedLang && storedLang !== data.session.language) {
+          // Restore persisted browser language preference onto server session seamlessly
+          const patched = { ...data.session, language: storedLang };
+          setSession(patched);
+          void fetch("/api/session", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language: storedLang }),
+          });
+        } else {
+          setSession(data.session);
+          writeStoredLanguage(data.session.language);
+        }
       }
     } finally {
       setLoading(false);
@@ -78,6 +113,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const updateSession = useCallback(
     async (patch: Parameters<SessionContextValue["updateSession"]>[0]) => {
+      if (patch.language) {
+        writeStoredLanguage(patch.language);
+        setSession((prev) => (prev ? { ...prev, language: patch.language! } : prev));
+      }
       const res = await fetch("/api/session", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -86,6 +125,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = (await res.json()) as { session: SessionState };
         setSession(data.session);
+        writeStoredLanguage(data.session.language);
         if (patch.language) {
           void trackEvent({
             name: "language_switched",

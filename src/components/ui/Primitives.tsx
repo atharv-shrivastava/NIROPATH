@@ -34,11 +34,11 @@ export function StatusChip({
   className?: string;
 }) {
   const toneClasses: Record<ChipTone, string> = {
-    teal: "bg-[#E6F2F0] text-[#0B4640] border-[#B2D3CE]",
-    sage: "bg-[#EDF2EF] text-[#354E47] border-[#CBD8D2]",
-    amber: "bg-[#FDF5E6] text-[#855207] border-[#E8CC99]",
-    danger: "bg-[#FCEEEE] text-[#8E2323] border-[#E7B7B7]",
-    neutral: "bg-white text-[#344A47] border-[#D4DFDC]",
+    teal: "bg-[#E3F5F3] text-[#064A45] border-[#4E8F8A]",
+    sage: "bg-[#E4EFF1] text-[#214247] border-[#59777B]",
+    amber: "bg-[#FDF4E3] text-[#7A4605] border-[#B27A27]",
+    danger: "bg-[#FDEDEF] text-[#8C1F2A] border-[#B8505B]",
+    neutral: "bg-[var(--np-surface-solid)] text-[var(--np-text-muted)] border-[var(--np-border-strong)]",
   };
 
   const defaultIcon =
@@ -121,10 +121,10 @@ export function AmountDisplay({
 
   return (
     <div className="inline-flex flex-col">
-      <span className={`tabular-nums text-[#132624] ${sizeClass}`}>
+      <span className={`tabular-nums text-[var(--np-text)] ${sizeClass}`}>
         {formatINR(amount)}
       </span>
-      <span className="text-[11px] font-medium uppercase tracking-wide text-[#475E5B]">
+      <span className="text-[11px] font-medium uppercase tracking-wide text-[var(--np-text-muted)]">
         {formatAmountTypeLabel(amountType)}
       </span>
     </div>
@@ -140,7 +140,7 @@ export function Card({
 }) {
   return (
     <div
-      className={`rounded-2xl border border-[#D4DFDC] bg-white p-4 sm:p-5 ${className}`}
+      className={`cf-glass rounded-3xl p-4 text-[var(--np-text)] sm:p-5 ${className}`}
     >
       {children}
     </div>
@@ -150,14 +150,14 @@ export function Card({
 export function SkeletonCard({ lines = 3 }: { lines?: number }) {
   return (
     <div
-      className="animate-pulse rounded-2xl border border-[#D4DFDC] bg-white p-5"
+      className="cf-glass animate-pulse rounded-3xl p-5"
       aria-busy="true"
       aria-label="Loading content"
     >
-      <div className="h-5 w-1/3 rounded bg-[#EDF2EF]" />
+      <div className="h-5 w-1/3 rounded bg-[#D5E3E3]/70" />
       <div className="mt-4 space-y-2.5">
         {Array.from({ length: lines }).map((_, idx) => (
-          <div key={idx} className="h-3.5 w-full rounded bg-[#F2F5F3]" />
+          <div key={idx} className="h-3.5 w-full rounded bg-[#E7EEEE]/80" />
         ))}
       </div>
     </div>
@@ -174,10 +174,10 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD8D2] bg-[#FAF9F6] px-6 py-10 text-center">
-      <Info className="h-8 w-8 text-[#5D7A72]" aria-hidden="true" />
-      <h3 className="mt-3 text-base font-semibold text-[#132624]">{title}</h3>
-      <p className="mt-1 max-w-md text-sm text-[#475E5B]">{description}</p>
+    <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-[var(--np-border)] bg-[var(--np-surface)] px-6 py-10 text-center backdrop-blur">
+      <Info className="h-8 w-8 text-[#23AFA5]" aria-hidden="true" />
+      <h3 className="mt-3 text-base font-semibold text-[var(--np-text)]">{title}</h3>
+      <p className="mt-1 max-w-md text-sm text-[var(--np-text-muted)]">{description}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

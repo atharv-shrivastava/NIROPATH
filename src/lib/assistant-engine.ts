@@ -11,6 +11,11 @@ import {
 } from "./intelligence/medical-reports";
 import { generateHealthcareRecommendations } from "./intelligence/recommendations";
 import { assessHealthcareClaim } from "./intelligence/trust-credibility";
+import {
+  buildSpeechTranscript,
+  detectMessageLanguage,
+  generateMultilingualCompanionText,
+} from "./gemini/client";
 import { deduplicateFacilities, fetchNearbyOsmFacilities } from "./real-data/osm-overpass";
 import { getApprovedPartnerFacilitiesNear } from "./real-data/registry";
 import { REFERENCE_CITY_PRESETS, type RealFacilityRecord } from "./real-data/types";
@@ -59,6 +64,10 @@ export interface AssistantResponsePayload {
     | "emergency"
     | "refusal";
   text: string;
+  displayText?: string;
+  speechText?: string;
+  detectedLanguage?: AppLanguage;
+  aiModel?: string;
   captions: string[];
   provenanceNote?: string;
   contextUsed?: string;
@@ -106,11 +115,7 @@ export interface AssistantResponsePayload {
 }
 
 export function detectQueryLanguage(query: string, preferred: AppLanguage): AppLanguage {
-  if (/[\u0900-\u097F]/.test(query)) return "hi";
-  const hinglishHits =
-    /\b(kya|kitna|kharch|batao|aspataal|karna|chahiye|yojana|mera|meri|karein|dikhao|samjhao|paas|ke|ka|ki|hai|mein|se)\b/i;
-  if (hinglishHits.test(query)) return "hinglish";
-  return preferred;
+  return detectMessageLanguage(query, preferred);
 }
 
 export function filterProvidersForMap(
@@ -599,13 +604,13 @@ export function runAssistantQuery(params: {
   }
 
   // 7. Scheme Navigator
-  if (/(ayushman|pm-?jay|scheme|mjpjay|cghs|coverage|योजना|आयुष्मान)/i.test(q)) {
+  if (/(ayushman|pm-?jay|scheme|mjpjay|cghs|coverage|योजना|आयुष्मान|कवर)/i.test(q)) {
     const schemes = store.schemes;
     const textByLang: Record<AppLanguage, string> = {
-      en: "I checked 3 reference schemes against your current profile. MJPJAY shows Likely Match and Ayushman Bharat PM-JAY shows More Information Required (e-KYC verification needed). Provider empanelment and ABDM connectivity are shown separately—official approval always requires hospital desk verification.",
-      hi: "मैंने 3 संदर्भ योजनाओं की जांच की है। MJPJAY संभावित मिलान दिखाता है और आयुष्मान भारत (PM-JAY) में अतिरिक्त जानकारी/e-KYC सत्यापन आवश्यक है।",
+      en: "I checked 3 reference schemes against your profile. MJPJAY shows Likely Match and Ayushman Bharat PM-JAY shows More Information Required (e-KYC verification needed). Eligibility is never guaranteed by AI — official confirmation requires verification via https://hem.nha.gov.in/search or the hospital Ayushman Mitra desk.",
+      hi: "मैंने 3 संदर्भ योजनाओं की जानकारी देखी है। यह इलाज किसी सूचीबद्ध पैकेज में कवर हो सकता है या नहीं, इसकी आधिकारिक पात्रता और स्वीकृति AI गारंटी नहीं दे सकता — इसके लिए अस्पताल के आयुष्मान मित्र डेस्क या https://hem.nha.gov.in/search पर e-KYC व दस्तावेज़ों का सत्यापन आवश्यक है।",
       hinglish:
-        "Maine 3 schemes check ki hain. MJPJAY likely match dikhata hai aur PM-JAY ke liye e-KYC verification zaroori hai. Official confirmation hospital desk par hi hota hai.",
+        "Maine 3 reference schemes check ki hain. PM-JAY ya MJPJAY mein coverage ho sakta hai ya nahi, iski official eligibility verification hospital ke Ayushman Mitra desk aur e-KYC ke baad hi confirm hoti hai — AI iski guarantee nahi deta.",
     };
     return {
       replyId,
@@ -859,10 +864,10 @@ export function runAssistantQuery(params: {
     if (/knee|ortho|arthro/i.test(lower)) estimate = store.estimates[2];
 
     const textByLang: Record<AppLanguage, string> = {
-      en: `Indicative estimate for ${estimate.procedure} at ${estimate.facility}: ₹${estimate.low.toLocaleString("en-IN")} – ₹${estimate.high.toLocaleString("en-IN")} (expected ₹${estimate.expected.toLocaleString("en-IN")}). ${estimate.confidenceLabel}. Review inclusions, exclusions, and source date before deciding.`,
-      hi: `${estimate.procedure} (${estimate.facility}) के लिए अनुमानित खर्च: ₹${estimate.low.toLocaleString("en-IN")} से ₹${estimate.high.toLocaleString("en-IN")} (अपेक्षित ₹${estimate.expected.toLocaleString("en-IN")})। यह एक संकेतात्मक अनुमान है।`,
+      en: `Demonstration reference estimate for ${estimate.procedure} (${estimate.facility}): ₹${estimate.low.toLocaleString("en-IN")} – ₹${estimate.high.toLocaleString("en-IN")} (expected ₹${estimate.expected.toLocaleString("en-IN")}). ${estimate.confidenceLabel}. Note: this uses synthetic reference data — actual hospital quotations must be verified with your chosen provider.`,
+      hi: `${estimate.procedure} के लिए डेमो संदर्भ अनुमान ₹${estimate.low.toLocaleString("en-IN")} से ₹${estimate.high.toLocaleString("en-IN")} (अपेक्षित ₹${estimate.expected.toLocaleString("en-IN")}) है। यह केवल संकेतात्मक डेटा है — वास्तविक खर्च के लिए अस्पताल से लिखित कोटेशन अवश्य लें।`,
       hinglish:
-        `${estimate.procedure} ke liye ${estimate.facility} ka indicative estimate ₹${estimate.low.toLocaleString("en-IN")} se ₹${estimate.high.toLocaleString("en-IN")} hai (expected ₹${estimate.expected.toLocaleString("en-IN")}). Inclusions aur exclusions card mein dekhein.`,
+        `${estimate.procedure} ka estimated reference range lagbhag ₹${estimate.low.toLocaleString("en-IN")} se ₹${estimate.high.toLocaleString("en-IN")} (expected ₹${estimate.expected.toLocaleString("en-IN")}) tak hota hai, jo room category aur lens/package par depend karta hai. Note: yeh synthetic reference range hai — exact cost ke liye hospital se written quotation zaroor lein.`,
     };
     return {
       replyId,
@@ -961,11 +966,41 @@ export function runAssistantQuery(params: {
 
   // 11. HealthMap & Provider Discovery (Cardiology, Eye, Labs, Pharmacy, Affordable, PM-JAY, Nearby)
   const mapIntent =
-    /(hospital|clinic|diag|lab|pharmacy|medicine shop|chemist|cardio|heart|eye|cataract|near me|nearby|healthmap|show map|open map|map|affordable|budget|cheap|empanelled|pm-?jay|अस्पताल|लैब|हृदय|आंख|नजदीकी|दवाई|सस्ता|मानचित्र)/i.test(
+    /(hospital|clinic|diag|lab|pharmacy|medicine shop|chemist|cardio|heart|eye|cataract|near me|nearby|healthmap|show map|open map|map|affordable|budget|cheap|empanelled|pm-?jay|bhopal|indore|pune|mumbai|delhi|bengaluru|अस्पताल|क्लिनिक|लैब|हृदय|आंख|नजदीकी|दवाई|फार्मेसी|सस्ता|मानचित्र|ढूंढ|भोपाल|aspatal|aspataal|dhundh)/i.test(
       q
     );
   const refineAffordable = /(affordable|budget|cheap|lower cost|low cost|under|sasta|कम खर्च|सस्ता)/i.test(q);
   const refineEmpanelled = /(empanelled|pm-?jay|ayushman|scheme hospital|पैनल)/i.test(q);
+
+  if (!mapIntent && !refineAffordable && !refineEmpanelled) {
+    const replies: Record<AppLanguage, string> = {
+      en: "I'm here! We can chat casually, or whenever you want I can help search real hospitals on HealthMap, explain a medical report, compare a bill, or check scheme details.",
+      hi: "मैं यहीं हूँ! हम सामान्य बातचीत कर सकते हैं, या जब आप चाहें तो मैं HealthMap पर नज़दीकी अस्पताल खोजने, रिपोर्ट समझाने, बिल मिलान करने या योजना की जानकारी देखने में मदद कर सकता हूँ।",
+      hinglish:
+        "Main yahan hoon! Aap casually baat kar sakte hain, ya jab chahein main HealthMap par real hospitals dhundhne, report samjhane, bill check karne ya scheme guide dikhane mein help kar sakta hoon.",
+    };
+    return {
+      replyId,
+      language: lang,
+      responseType: "answer",
+      text: replies[lang],
+      displayText: replies[lang],
+      speechText: buildSpeechTranscript(replies[lang], lang),
+      detectedLanguage: lang,
+      captions: [replies[lang]],
+      companionMood: "happy",
+      highlightedModules: [],
+      action: {
+        actionId: `act-${Date.now()}`,
+        toolName: "companion_conversation",
+        status: "success",
+        riskLevel: "read_only",
+        permissionState: "granted",
+        confirmationRequired: false,
+        summary: "Natural companion reply without forcing a healthcare search.",
+      },
+    };
+  }
 
   const nextFilters: HealthMapFilterState = {
     ...(refineAffordable || refineEmpanelled ? params.mapContext?.lastFilters ?? {} : {}),
@@ -1111,6 +1146,64 @@ export async function runAssistantQueryWithRealData(params: {
   };
 }): Promise<AssistantResponsePayload> {
   const base = runAssistantQuery(params);
+  const lower = params.query.toLowerCase();
+
+  const matchedCity = REFERENCE_CITY_PRESETS.find((c) => {
+    const cityRe = new RegExp(c.label, "i");
+    return cityRe.test(lower) || (c.id === "bhopal" && /भोपाल/.test(params.query)) || (c.id === "indore" && /इंदौर/.test(params.query)) || (c.id === "delhi" && /दिल्ली/.test(params.query)) || (c.id === "mumbai" && /मुंबई/.test(params.query)) || (c.id === "pune" && /पुणे/.test(params.query));
+  });
+  const origin =
+    params.mapContext?.userLocation && !matchedCity
+      ? params.mapContext.userLocation
+      : matchedCity
+      ? { lat: matchedCity.lat, lng: matchedCity.lng }
+      : DEFAULT_CITY_CENTER;
+  const originLabel =
+    matchedCity?.label ?? (params.mapContext?.userLocation ? "your GPS location" : DEFAULT_CITY_CENTER.label);
+  const originLabelHi =
+    matchedCity?.id === "bhopal"
+      ? "भोपाल"
+      : matchedCity?.id === "indore"
+      ? "इंदौर"
+      : matchedCity?.id === "delhi"
+      ? "नई दिल्ली"
+      : matchedCity?.id === "mumbai"
+      ? "मुंबई"
+      : matchedCity?.id === "pune"
+      ? "पुणे"
+      : matchedCity?.label ?? "आपके स्थान";
+
+  const finalizeWithGemini = async (payload: AssistantResponsePayload): Promise<AssistantResponsePayload> => {
+    const targetLang = payload.language;
+    const enhanced = await generateMultilingualCompanionText({
+      userQuery: params.query,
+      detectedLanguage: targetLang,
+      toolName: payload.action.toolName,
+      toolSummary: payload.action.summary,
+      factualDraft: payload.text,
+      emergencyDetected: payload.emergencyDetected,
+    });
+
+    if (enhanced) {
+      return {
+        ...payload,
+        language: enhanced.detectedLanguage,
+        detectedLanguage: enhanced.detectedLanguage,
+        text: enhanced.displayText,
+        displayText: enhanced.displayText,
+        speechText: enhanced.speechText,
+        captions: [enhanced.displayText],
+        aiModel: enhanced.modelUsed,
+      };
+    }
+
+    return {
+      ...payload,
+      detectedLanguage: targetLang,
+      displayText: payload.text,
+      speechText: payload.speechText ?? buildSpeechTranscript(payload.text, targetLang),
+    };
+  };
 
   if (
     base.action.toolName !== "search_healthmap_providers" &&
@@ -1118,15 +1211,8 @@ export async function runAssistantQueryWithRealData(params: {
     base.action.toolName !== "recommend_healthcare_facilities" &&
     base.action.toolName !== "emergency_triage_navigation"
   ) {
-    return base;
+    return finalizeWithGemini(base);
   }
-
-  const lower = params.query.toLowerCase();
-  const matchedCity = REFERENCE_CITY_PRESETS.find((c) => lower.includes(c.label.toLowerCase()));
-  const origin =
-    params.mapContext?.userLocation ??
-    (matchedCity ? { lat: matchedCity.lat, lng: matchedCity.lng } : DEFAULT_CITY_CENTER);
-  const originLabel = matchedCity?.label ?? (params.mapContext?.userLocation ? "your GPS location" : DEFAULT_CITY_CENTER.label);
 
   if (base.action.toolName === "recommend_healthcare_facilities") {
     const rec = await generateHealthcareRecommendations({
@@ -1137,16 +1223,26 @@ export async function runAssistantQueryWithRealData(params: {
     });
     const top = rec.recommendations.slice(0, 5);
     if (top.length > 0) {
-      return {
+      const recSummary = top
+        .slice(0, 3)
+        .map((r) => `#${r.rank} ${r.facility.name} (${r.facility.distanceKm ?? "?"} km)`)
+        .join(" · ");
+      const recTextByLang: Record<AppLanguage, string> = {
+        en: `Found ${rec.totalEvaluated} real facilities near ${originLabel} via OpenStreetMap & verified partners. Top ranked by distance & completeness (ads excluded): ${recSummary}. Missing prices are shown honestly as "Price not published".`,
+        hi: `${originLabelHi} के पास ${rec.totalEvaluated} वास्तविक स्वास्थ्य केंद्र मिले (OpenStreetMap और सत्यापित पार्टनर्स से)। दूरी और पूर्णता के आधार पर शीर्ष केंद्र (विज्ञापन रैंकिंग से बाहर): ${recSummary}।`,
+        hinglish: `${originLabel} ke paas ${rec.totalEvaluated} real facilities mili hain. Distance aur completeness ke hisaab se top options (ads excluded): ${recSummary}. Unpublished prices ko honestly "Price not published" dikhaya gaya hai.`,
+      };
+      return finalizeWithGemini({
         ...base,
-        text: `Found ${rec.totalEvaluated} real facilities near ${originLabel} via OpenStreetMap & verified partners. Top ranked by distance & completeness (ads excluded): ${top.slice(0, 3).map((r) => `#${r.rank} ${r.facility.name} (${r.facility.distanceKm ?? "?"} km)`).join(" · ")}. Missing prices are shown honestly as "Price not published".`,
+        text: recTextByLang[base.language],
+        captions: [recTextByLang[base.language]],
         provenanceNote: "© OpenStreetMap contributors (ODbL) + Verified Partner Hub submissions",
         data: {
           ...base.data,
           providers: top.map((r) => realRecordToProviderCard(r.facility)),
           showHealthMap: true,
         },
-      };
+      });
     }
   }
 
@@ -1200,9 +1296,15 @@ export async function runAssistantQueryWithRealData(params: {
           toLng: targetRecord.lng,
         }),
       };
-      return {
+      const routeTextByLang: Record<AppLanguage, string> = {
+        en: `Closest real facility near ${originLabel} is ${targetRecord.name} (${targetDist} km · ${targetRecord.address ?? "address unavailable in source"}). OpenStreetMap and external routing links are ready below.`,
+        hi: `${originLabelHi} के पास सबसे नज़दीकी केंद्र ${targetRecord.name} (${targetDist} किमी · ${targetRecord.address ?? "स्रोत में पता उपलब्ध नहीं"}) है। नीचे OpenStreetMap और दिशा-निर्देश लिंक दिए गए हैं।`,
+        hinglish: `${originLabel} ke paas sabse nazdeeki facility ${targetRecord.name} (${targetDist} km · ${targetRecord.address ?? "address unavailable"}) hai. Neeche OpenStreetMap aur route links ready hain.`,
+      };
+      return finalizeWithGemini({
         ...base,
-        text: `Closest real facility near ${originLabel} is ${targetRecord.name} (${targetDist} km · ${targetRecord.address ?? "address unavailable in source"}). OpenStreetMap and external routing links are ready below.`,
+        text: routeTextByLang[base.language],
+        captions: [routeTextByLang[base.language]],
         provenanceNote: "© OpenStreetMap contributors (ODbL) · Real coordinates",
         data: {
           ...base.data,
@@ -1210,29 +1312,62 @@ export async function runAssistantQueryWithRealData(params: {
           routeInfo,
           showHealthMap: true,
         },
-      };
+      });
     }
 
-    return {
-      ...base,
-      text:
+    const foundTextByLang: Record<AppLanguage, string> = {
+      en:
         base.action.toolName === "emergency_triage_navigation"
           ? `${base.text} Loaded ${merged.length} emergency-tagged facilities near ${originLabel}.`
           : `Found ${merged.length} real facilities near ${originLabel} (OpenStreetMap + verified partners). Missing phone numbers or unpublished prices are marked honestly — never fabricated.`,
+      hi:
+        base.action.toolName === "emergency_triage_navigation"
+          ? `${base.text} ${originLabelHi} के पास ${merged.length} आपातकालीन-टैग वाले केंद्र मिले हैं।`
+          : `${originLabelHi} के पास ${merged.length} वास्तविक स्वास्थ्य केंद्र मिले (OpenStreetMap और सत्यापित पार्टनर्स से)। जो फ़ोन नंबर या मूल्य प्रकाशित नहीं हैं, उन्हें अनगढ़े बिना स्पष्ट रूप से अनुपलब्ध दिखाया गया है।`,
+      hinglish:
+        base.action.toolName === "emergency_triage_navigation"
+          ? `${base.text} ${originLabel} ke paas ${merged.length} emergency-tagged facilities mili hain.`
+          : `${originLabel} ke paas ${merged.length} real facilities mili hain (OpenStreetMap + verified partners se). Jo phone numbers ya prices published nahi hain woh honestly unavailable mark kiye gaye hain.`,
+    };
+
+    return finalizeWithGemini({
+      ...base,
+      text: foundTextByLang[base.language],
+      captions: [foundTextByLang[base.language]],
       provenanceNote: "© OpenStreetMap contributors (ODbL) · Missing fields shown as unavailable",
       data: {
         ...base.data,
         providers: cards,
         showHealthMap: true,
       },
-    };
+    });
   }
 
-  return {
+  const emptyTextByLang: Record<AppLanguage, string> = osmRes.ok
+    ? {
+        en: `No matching healthcare facilities were found in OpenStreetMap or verified partner records within 5 km of ${originLabel}. Try widening the search radius or changing city on NIROPATH HealthMap.`,
+        hi: `${originLabelHi} के 5 किमी दायरे में OpenStreetMap या सत्यापित पार्टनर रिकॉर्ड में कोई मेल खाता स्वास्थ्य केंद्र नहीं मिला। कृपया HealthMap पर दायरा बढ़ाएं या दूसरा शहर चुनें।`,
+        hinglish: `${originLabel} ke 5 km radius mein OpenStreetMap ya verified partner records mein koi matching facility nahi mili. HealthMap par radius badhakar ya doosra city select karke dekhein.`,
+      }
+    : {
+        en: `Real-time OpenStreetMap facility lookup near ${originLabel} is temporarily unavailable (${osmRes.error ?? "upstream timeout"}), and no verified partner facilities are registered in this radius yet. Open NIROPATH HealthMap to retry or enter another location.`,
+        hi: `${originLabelHi} के पास OpenStreetMap से लाइव खोज अभी अस्थायी रूप से अनुपलब्ध है (${osmRes.error ?? "सर्वर व्यस्त है"}), और इस दायरे में अभी कोई सत्यापित पार्टनर अस्पताल दर्ज नहीं है। कृपया थोड़ी देर बाद NIROPATH HealthMap पर फिर प्रयास करें।`,
+        hinglish: `${originLabel} ke paas live OpenStreetMap lookup abhi temporarily unavailable hai (${osmRes.error ?? "upstream timeout"}), aur is radius mein koi verified partner registered nahi hai. Thodi der baad HealthMap par retry karein.`,
+      };
+
+  const emptySpeechByLang: Record<AppLanguage, string> = osmRes.ok
+    ? emptyTextByLang
+    : {
+        en: `Real-time OpenStreetMap facility lookup near ${originLabel} is temporarily unavailable, and no verified partner facilities are registered in this radius yet. Please retry on NIROPATH HealthMap.`,
+        hi: `${originLabelHi} के पास OpenStreetMap से लाइव खोज अभी अस्थायी रूप से अनुपलब्ध है, और इस दायरे में अभी कोई सत्यापित पार्टनर अस्पताल दर्ज नहीं है। कृपया थोड़ी देर बाद NIROPATH HealthMap पर फिर प्रयास करें।`,
+        hinglish: `${originLabel} ke paas live OpenStreetMap lookup abhi temporarily unavailable hai, aur is radius mein koi verified partner registered nahi hai. Thodi der baad HealthMap par retry karein.`,
+      };
+
+  return finalizeWithGemini({
     ...base,
-    text: osmRes.ok
-      ? `No matching healthcare facilities were found in OpenStreetMap or verified partner records within 8 km of ${originLabel}. Try widening the search radius or changing city on NIROPATH HealthMap.`
-      : `Real-time OpenStreetMap facility lookup near ${originLabel} is temporarily unavailable (${osmRes.error ?? "upstream timeout"}), and no verified partner facilities are registered in this radius yet. Open NIROPATH HealthMap to retry or enter another location.`,
+    text: emptyTextByLang[base.language],
+    speechText: buildSpeechTranscript(emptySpeechByLang[base.language], base.language),
+    captions: [emptyTextByLang[base.language]],
     provenanceNote: osmRes.ok
       ? "© OpenStreetMap contributors (ODbL) · 0 facilities matched"
       : `Real-data status: ${osmRes.error ?? "External Overpass API unavailable"} · No synthetic fallback shown`,
@@ -1242,5 +1377,5 @@ export async function runAssistantQueryWithRealData(params: {
       routeInfo: undefined,
       showHealthMap: true,
     },
-  };
+  });
 }

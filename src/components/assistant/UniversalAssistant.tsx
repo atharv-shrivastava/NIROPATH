@@ -41,11 +41,8 @@ import type {
 import { formatINR } from "@/lib/format";
 import { getStrings } from "@/lib/i18n";
 import type { AppLanguage, ProviderCard } from "@/lib/types";
-import {
-  punctuationPauseMs,
-  wordToTimedVisemes,
-  type VisemeId,
-} from "@/lib/visemes";
+import { detectMessageLanguage } from "@/lib/gemini/client";
+import { wordToVisemes, type VisemeId } from "@/lib/visemes";
 import { HealthMapView } from "@/components/healthmap/HealthMapView";
 import { AmountDisplay, ErrorBanner, StatusChip } from "@/components/ui/Primitives";
 import { RobotCompanionAvatar, type AvatarState } from "./RobotCompanionAvatar";
@@ -56,6 +53,8 @@ interface ChatTurn {
   timestamp: string;
   language: AppLanguage;
   text: string;
+  speechText?: string;
+  mood?: string;
   response?: AssistantResponsePayload;
   receipt?: { objectId: string; message: string; deepLink?: string };
 }
@@ -101,17 +100,7 @@ function createUserTurn(language: AppLanguage, text: string): ChatTurn {
   };
 }
 
-const SAMPLE_PROMPTS = [
-  { label: "Hi!", query: "Hi" },
-  { label: "Cardiology near me", query: "Find cardiology hospitals near me" },
-  { label: "Affordable only", query: "Show affordable hospitals only" },
-  { label: "Directions to closest", query: "Give me directions to the closest one" },
-  { label: "Estimate cataract cost", query: "Estimate cataract procedure costs" },
-  { label: "हिन्दी: नजदीकी अस्पताल", query: "मुझे नजदीकी कार्डियोलॉजी अस्पताल बताएं" },
-  { label: "Hinglish: Ayushman check", query: "Ayushman scheme eligibility check karna hai" },
-  { label: "Explain my report", query: "Explain my uploaded report" },
-  { label: "Review invoice vs quote", query: "Review this invoice against my quote" },
-];
+const MAX_AUDIO_CACHE = 12;
 
 export function UniversalAssistant({
   variant = "page",
@@ -138,12 +127,7 @@ export function UniversalAssistant({
       speaker: "assistant",
       timestamp: "2026-12-20T09:00:00+05:30",
       language: lang,
-      text:
-        lang === "hi"
-          ? "नमस्ते! मैं NIROPATH नेविगेटर हूँ। आप अस्पताल खोजने, खर्च का अनुमान लगाने, योजना पात्रता देखने, रिपोर्ट समझने या बिल का मिलान करने के लिए लिख या बोल सकते हैं।"
-          : lang === "hinglish"
-          ? "Namaste! Main NIROPATH Navigator hoon. Aap hospital search, cost estimate, Ayushman scheme check, report summary ya invoice reconciliation ke liye type ya bol sakte hain."
-          : "Hello! I am NIROPATH Bot. Ask me to find nearby care, estimate treatment costs, check scheme caveats, explain your uploaded report, build a care plan, or reconcile an invoice against a quote.",
+      text: strings.assistant.welcome,
     },
   ]);
 
@@ -161,6 +145,8 @@ export function UniversalAssistant({
   const [avatarState, setAvatarState] = useState<AvatarState>("idle");
   const [avatarCollapsed, setAvatarCollapsed] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speechLoading, setSpeechLoading] = useState(false);
+  const [speechError, setSpeechError] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [speechRate, setSpeechRate] = useState(1);
@@ -183,40 +169,47 @@ export function UniversalAssistant({
 
   const recognitionRef = useRef<SpeechRecognitionInstanceLike | null>(null);
   const levelTimerRef = useRef<number | null>(null);
-  const phonemeTimersRef = useRef<number[]>([]);
-  const wordTimersRef = useRef<number[]>([]);
-  const activeUtteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafSyncRef = useRef<number | null>(null);
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const audioCacheRef = useRef<Map<string, Blob>>(new Map());
+  const lastSpokenRef = useRef<{
+    displayText: string;
+    speechText: string;
+    language: AppLanguage;
+    mood?: string;
+  } | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const clearPhonemeTimers = () => {
-    phonemeTimersRef.current.forEach((id) => window.clearTimeout(id));
-    phonemeTimersRef.current = [];
+  const cancelLipSyncLoop = () => {
+    if (rafSyncRef.current !== null && typeof window !== "undefined") {
+      window.cancelAnimationFrame(rafSyncRef.current);
+      rafSyncRef.current = null;
+    }
   };
 
-  const clearWordTimers = () => {
-    wordTimersRef.current.forEach((id) => window.clearTimeout(id));
-    wordTimersRef.current = [];
-  };
-
-  const clearAllSpeechTimers = () => {
-    clearPhonemeTimers();
-    clearWordTimers();
-  };
-
-  const scheduleWordVisemes = (params: {
-    word: string;
-    rate: number;
-    estimatedWordMs?: number;
-    trailingPause?: boolean;
-  }) => {
-    clearPhonemeTimers();
-    const cues = wordToTimedVisemes(params);
-    cues.forEach((cue) => {
-      const id = window.setTimeout(() => {
-        setTargetViseme(cue.viseme);
-      }, cue.offsetMs);
-      phonemeTimersRef.current.push(id);
-    });
+  const cleanupAudioElement = () => {
+    cancelLipSyncLoop();
+    if (audioElRef.current) {
+      audioElRef.current.onplay = null;
+      audioElRef.current.onpause = null;
+      audioElRef.current.onended = null;
+      audioElRef.current.onerror = null;
+      try {
+        audioElRef.current.pause();
+        audioElRef.current.currentTime = 0;
+      } catch {
+        // ignore
+      }
+      audioElRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
   };
 
   useEffect(() => {
@@ -227,27 +220,26 @@ export function UniversalAssistant({
   }, [turns.length, toolStatus, prefersReducedMotion]);
 
   useEffect(() => {
+    const cache = audioCacheRef.current;
     return () => {
       if (levelTimerRef.current) window.clearInterval(levelTimerRef.current);
-      phonemeTimersRef.current.forEach((id) => window.clearTimeout(id));
-      wordTimersRef.current.forEach((id) => window.clearTimeout(id));
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      ttsAbortRef.current?.abort();
+      cleanupAudioElement();
+      cache.clear();
       try {
         recognitionRef.current?.stop();
       } catch {
         // ignore
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const stopSpeaking = (interrupted = false) => {
-    clearAllSpeechTimers();
-    activeUtteranceRef.current = null;
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
+    ttsAbortRef.current?.abort();
+    ttsAbortRef.current = null;
+    cleanupAudioElement();
+    setSpeechLoading(false);
     setIsSpeaking(false);
     setIsPaused(false);
     setTargetViseme("neutral");
@@ -255,8 +247,150 @@ export function UniversalAssistant({
     setAvatarState(interrupted ? "interrupted" : "idle");
   };
 
-  const speakResponse = (text: string, respLang: AppLanguage) => {
-    setActiveCaption(text);
+  const startWaveformLipSync = (audio: HTMLAudioElement, speechText: string) => {
+    cancelLipSyncLoop();
+    const tokens = speechText.split(/\s+/).filter(Boolean);
+    const analyser = analyserRef.current;
+    const sampleBuf = analyser ? new Uint8Array(analyser.fftSize) : null;
+
+    const tick = () => {
+      if (!audioElRef.current || audio.paused || audio.ended) {
+        rafSyncRef.current = null;
+        return;
+      }
+
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Math.max(1, tokens.length * 0.35);
+      const progress = Math.min(0.999, Math.max(0, audio.currentTime / duration));
+      const tokenIdx = tokens.length > 0 ? Math.min(tokens.length - 1, Math.floor(progress * tokens.length)) : 0;
+      const word = tokens[tokenIdx] ?? "";
+      setActiveToken(word || "—");
+
+      let rms = 0.08; // sensible fallback if AudioContext wasn't attached
+      if (analyser && sampleBuf) {
+        analyser.getByteTimeDomainData(sampleBuf);
+        let sumSq = 0;
+        for (let i = 0; i < sampleBuf.length; i += 1) {
+          const norm = (sampleBuf[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        rms = Math.sqrt(sumSq / sampleBuf.length);
+      }
+
+      if (rms < 0.018) {
+        setTargetViseme("neutral");
+      } else {
+        const seq = wordToVisemes(word);
+        const subProgress = progress * tokens.length - tokenIdx;
+        const visIdx = seq.length > 0 ? Math.min(seq.length - 1, Math.floor(subProgress * seq.length)) : 0;
+        let baseViseme: VisemeId = seq[visIdx] ?? "slight";
+        if (rms > 0.14 && baseViseme === "slight") {
+          baseViseme = "open";
+        } else if (rms > 0.22 && (baseViseme === "open" || baseViseme === "slight")) {
+          baseViseme = "wide";
+        }
+        setTargetViseme(baseViseme);
+      }
+
+      rafSyncRef.current = window.requestAnimationFrame(tick);
+    };
+
+    rafSyncRef.current = window.requestAnimationFrame(tick);
+  };
+
+  const playWavBlob = async (blob: Blob, displayText: string, speechText: string, mood?: string) => {
+    cleanupAudioElement();
+    const url = URL.createObjectURL(blob);
+    audioUrlRef.current = url;
+    const audio = new Audio(url);
+    audio.playbackRate = speechRate;
+    audioElRef.current = audio;
+
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+          audioCtxRef.current = new AudioCtx();
+        }
+        if (audioCtxRef.current.state === "suspended") {
+          await audioCtxRef.current.resume().catch(() => {});
+        }
+        const source = audioCtxRef.current.createMediaElementSource(audio);
+        const analyser = audioCtxRef.current.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyser.connect(audioCtxRef.current.destination);
+        analyserRef.current = analyser;
+      }
+    } catch {
+      analyserRef.current = null;
+    }
+
+    audio.onplay = () => {
+      setSpeechLoading(false);
+      setIsSpeaking(true);
+      setIsPaused(false);
+      setAvatarState("speaking");
+      startWaveformLipSync(audio, speechText);
+    };
+
+    audio.onpause = () => {
+      if (!audio.ended) {
+        cancelLipSyncLoop();
+        setIsPaused(true);
+        setTargetViseme("neutral");
+      }
+    };
+
+    audio.onended = () => {
+      cleanupAudioElement();
+      setIsSpeaking(false);
+      setIsPaused(false);
+      setTargetViseme("neutral");
+      setActiveToken("—");
+      setAvatarState(mood === "emergency" ? "emergency" : "idle");
+    };
+
+    audio.onerror = () => {
+      cleanupAudioElement();
+      setIsSpeaking(false);
+      setSpeechLoading(false);
+      setIsPaused(false);
+      setTargetViseme("neutral");
+      setActiveToken("—");
+      setSpeechError("Generated Gemini audio could not be decoded by this browser.");
+      setAvatarState("idle");
+    };
+
+    setActiveCaption(displayText);
+    try {
+      await audio.play();
+    } catch {
+      // Mobile Safari/Chrome autoplay restriction before gesture: keep blob loaded and allow tap-to-play
+      setSpeechLoading(false);
+      setIsSpeaking(true);
+      setIsPaused(true);
+      setVoiceNotice("Tap Play above to play Gemini voice response on this device.");
+    }
+  };
+
+  const speakResponse = async (
+    displayText: string,
+    respLang: AppLanguage,
+    speechTextOverride?: string,
+    mood?: string
+  ) => {
+    const cleanSpeech = (speechTextOverride?.trim() || displayText).trim();
+    setActiveCaption(displayText);
+    setSpeechError(null);
+    lastSpokenRef.current = {
+      displayText,
+      speechText: cleanSpeech,
+      language: respLang,
+      mood,
+    };
+
     if (
       isMuted ||
       session?.spokenResponseMode === "text_only" ||
@@ -264,134 +398,72 @@ export function UniversalAssistant({
     ) {
       setTargetViseme("neutral");
       setActiveToken("—");
-      setAvatarState("idle");
+      setAvatarState(mood === "emergency" ? "emergency" : "idle");
       return;
     }
 
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      setVoiceNotice("Speech playback unavailable in this browser; full text & captions remain visible.");
-      setTargetViseme("neutral");
-      setActiveToken("—");
-      setAvatarState("idle");
+    stopSpeaking(false);
+    setSpeechLoading(true);
+    setAvatarState("thinking");
+
+    const cacheKey = `${respLang}:${cleanSpeech}`;
+    const cachedBlob = audioCacheRef.current.get(cacheKey);
+    if (cachedBlob) {
+      await playWavBlob(cachedBlob, displayText, cleanSpeech, mood);
       return;
     }
+
+    const controller = new AbortController();
+    ttsAbortRef.current = controller;
 
     try {
-      clearAllSpeechTimers();
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
-        window.speechSynthesis.cancel();
+      const res = await fetch("/api/speech", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: cleanSpeech,
+          language: respLang,
+          mood,
+        }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => null)) as {
+          code?: string;
+          message?: string;
+        } | null;
+        setSpeechLoading(false);
+        setAvatarState(mood === "emergency" ? "emergency" : "idle");
+        setSpeechError(
+          errBody?.message || `Gemini TTS failed (HTTP ${res.status}). Captions remain visible.`
+        );
+        return;
       }
 
-      const utter = new SpeechSynthesisUtterance(text);
-      activeUtteranceRef.current = utter;
-      utter.lang = respLang === "hi" ? "hi-IN" : "en-IN";
-      utter.rate = speechRate;
+      const wavBlob = await res.blob();
+      if (ttsAbortRef.current !== controller) return; // stopped while fetching
 
-      let boundaryFired = false;
-      let lastBoundaryAt = 0;
-      let lastWordLen = 0;
-      let msPerChar = 64 / speechRate;
+      if (audioCacheRef.current.size >= MAX_AUDIO_CACHE) {
+        const firstKey = audioCacheRef.current.keys().next().value;
+        if (firstKey) audioCacheRef.current.delete(firstKey);
+      }
+      audioCacheRef.current.set(cacheKey, wavBlob);
 
-      const startWordFallback = () => {
-        if (boundaryFired) return;
-        clearWordTimers();
-        const rawTokens = text.split(/\s+/).filter(Boolean);
-        let elapsed = 0;
-        rawTokens.forEach((raw) => {
-          const cleanWord = raw.replace(/[.,!?;:—–-]+$/g, "");
-          const pauseMs = punctuationPauseMs(raw, speechRate);
-          const wordMs = Math.max(150, Math.min(580, (cleanWord.length * 64 + 65) / speechRate));
-          const wt = window.setTimeout(() => {
-            setActiveToken(cleanWord || raw);
-            scheduleWordVisemes({
-              word: cleanWord || raw,
-              rate: speechRate,
-              estimatedWordMs: wordMs,
-              trailingPause: pauseMs > 0,
-            });
-          }, elapsed);
-          wordTimersRef.current.push(wt);
-          elapsed += wordMs + pauseMs;
-        });
-      };
-
-      utter.onstart = () => {
-        setIsSpeaking(true);
-        setIsPaused(false);
-        setAvatarState("speaking");
-        lastBoundaryAt = performance.now();
-
-        // Fallback punctuation-aware scheduler if browser voice omits onboundary events
-        const fallbackCheck = window.setTimeout(startWordFallback, 160);
-        wordTimersRef.current.push(fallbackCheck);
-      };
-
-      utter.onboundary = (event) => {
-        if (event.name && event.name !== "word") return;
-        const now = performance.now();
-        if (!boundaryFired) {
-          // Real boundary events arrived — cancel queued fallback word timers
-          clearWordTimers();
-        } else if (lastWordLen > 0) {
-          const observedPerChar = (now - lastBoundaryAt) / Math.max(2, lastWordLen);
-          if (observedPerChar > 25 && observedPerChar < 160) {
-            msPerChar = msPerChar * 0.6 + observedPerChar * 0.4;
-          }
-        }
-        boundaryFired = true;
-        lastBoundaryAt = now;
-
-        const idx = event.charIndex || 0;
-        const slice = text.slice(idx);
-        const match = slice.match(/^([\w\u0900-\u097F'-]+)([.,!?;:—–-]*)/);
-        const word = match ? match[1] : "";
-        const trailingPunct = match ? match[2] : "";
-        if (word) {
-          lastWordLen = word.length;
-          setActiveToken(word);
-          scheduleWordVisemes({
-            word,
-            rate: speechRate,
-            estimatedWordMs: Math.round(word.length * msPerChar + 50 / speechRate),
-            trailingPause: trailingPunct.length > 0,
-          });
-        }
-      };
-
-      utter.onend = () => {
-        clearAllSpeechTimers();
-        activeUtteranceRef.current = null;
-        setIsSpeaking(false);
-        setIsPaused(false);
-        setTargetViseme("neutral");
-        setActiveToken("—");
-        setAvatarState("idle");
-      };
-      utter.onerror = () => {
-        clearAllSpeechTimers();
-        activeUtteranceRef.current = null;
-        setIsSpeaking(false);
-        setTargetViseme("neutral");
-        setActiveToken("—");
-        setAvatarState("idle");
-      };
-
-      // Defer speak by one tick after cancel() to avoid Chromium dropping onstart
-      const startTimer = window.setTimeout(() => {
-        window.speechSynthesis.speak(utter);
-      }, 25);
-      wordTimersRef.current.push(startTimer);
-    } catch {
-      setVoiceNotice("Audio playback failed cleanly; captions remain visible.");
+      await playWavBlob(wavBlob, displayText, cleanSpeech, mood);
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") return;
+      setSpeechLoading(false);
       setTargetViseme("neutral");
       setActiveToken("—");
-      setAvatarState("idle");
+      setAvatarState(mood === "emergency" ? "emergency" : "idle");
+      setSpeechError("Network interruption while calling Gemini speech API; captions remain visible.");
     }
   };
 
   const startVoiceInput = () => {
     setVoiceNotice(null);
-    if (isSpeaking) {
+    if (isSpeaking || speechLoading) {
       stopSpeaking(true);
     }
 
@@ -421,7 +493,14 @@ export function UniversalAssistant({
 
     try {
       const rec = new SpeechRec();
-      rec.lang = voiceLang === "hi" ? "hi-IN" : "en-IN";
+      rec.lang =
+        voiceLang === "hi"
+          ? "hi-IN"
+          : voiceLang === "en"
+          ? "en-IN"
+          : lang === "hi"
+          ? "hi-IN"
+          : "en-IN";
       rec.interimResults = true;
       rec.continuous = false;
 
@@ -522,7 +601,9 @@ export function UniversalAssistant({
     if (listening) stopVoiceInput();
 
     const preferredLang: AppLanguage =
-      voiceLang === "auto" ? session?.language ?? "en" : voiceLang;
+      voiceLang === "auto"
+        ? detectMessageLanguage(query, session?.language ?? "en")
+        : voiceLang;
 
     const userTurn = createUserTurn(preferredLang, query);
     setTurns((prev) => [...prev, userTurn]);
@@ -599,6 +680,8 @@ export function UniversalAssistant({
         timestamp: new Date().toISOString(),
         language: data.language,
         text: data.text,
+        speechText: data.speechText,
+        mood: data.companionMood,
         response: data,
       };
       setTurns((prev) => [...prev, assistantTurn]);
@@ -606,6 +689,7 @@ export function UniversalAssistant({
       if (data.emergencyDetected) {
         setAvatarState("emergency");
         setActiveCaption(data.text);
+        void speakResponse(data.text, data.language, data.speechText, "emergency");
         void trackEvent({
           name: "emergency_mode_opened",
           route: "/assistant",
@@ -614,13 +698,13 @@ export function UniversalAssistant({
         });
       } else if (data.action.confirmationRequired) {
         setAvatarState("confirmation");
-        speakResponse(data.text, data.language);
+        void speakResponse(data.text, data.language, data.speechText, "confirmation");
       } else if (data.action.status === "failed" || data.action.status === "blocked") {
         setAvatarState("concerned");
-        speakResponse(data.text, data.language);
+        void speakResponse(data.text, data.language, data.speechText, "concerned");
       } else {
         setAvatarState(data.companionMood ?? "explaining");
-        speakResponse(data.text, data.language);
+        void speakResponse(data.text, data.language, data.speechText, data.companionMood);
       }
     } catch {
       setErrorMsg("Network interruption while calling assistant. Please retry.");
@@ -657,7 +741,7 @@ export function UniversalAssistant({
         prev.map((t) => (t.id === turnId ? { ...t, receipt } : t))
       );
       setAvatarState("acknowledgement");
-      speakResponse(receipt.message, lang);
+      void speakResponse(receipt.message, lang);
     } finally {
       setBusy(false);
       setToolStatus(null);
@@ -697,15 +781,15 @@ export function UniversalAssistant({
             <div className="leading-tight">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-extrabold tracking-wide" style={{ color: "var(--np-primary)" }}>
-                  NIROPATH
+                  {strings.appName}
                 </span>
                 <span style={{ color: "var(--np-border)" }}>/</span>
                 <h1 className="text-sm font-bold" style={{ color: "var(--np-text)" }}>
-                  Universal AI Navigator
+                  {strings.assistant.title}
                 </h1>
               </div>
               <p className="hidden text-[11px] sm:block" style={{ color: "var(--np-text-muted)" }}>
-                Tool-driven healthcare companion · EN / हिन्दी / Hinglish
+                {strings.assistant.subtitle}
               </p>
             </div>
           </div>
@@ -729,7 +813,7 @@ export function UniversalAssistant({
                 color: "var(--np-text)",
               }}
             >
-              <option value="auto">Lang: Auto ({lang.toUpperCase()})</option>
+              <option value="auto">{strings.assistant.langAutoLabel} ({lang.toUpperCase()})</option>
               <option value="en">English</option>
               <option value="hi">हिन्दी (Hindi)</option>
               <option value="hinglish">Hinglish</option>
@@ -748,20 +832,24 @@ export function UniversalAssistant({
               {avatarCollapsed ? (
                 <>
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Show Robot</span>
+                  <span className="hidden sm:inline">{strings.assistant.showRobot}</span>
                 </>
               ) : (
                 <>
                   <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Hide Robot</span>
+                  <span className="hidden sm:inline">{strings.assistant.hideRobot}</span>
                 </>
               )}
             </button>
 
             <button
               type="button"
-              onClick={() => setTurns((prev) => prev.slice(0, 1))}
-              title="Clear conversation"
+              onClick={() => {
+                stopSpeaking(false);
+                audioCacheRef.current.clear();
+                setTurns((prev) => prev.slice(0, 1));
+              }}
+              title={strings.assistant.clearChat}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium hover:opacity-90"
               style={{
                 borderColor: "var(--np-border)",
@@ -770,13 +858,13 @@ export function UniversalAssistant({
               }}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Clear</span>
+              <span className="hidden sm:inline">{strings.assistant.clearChat}</span>
             </button>
 
             <button
               type="button"
               onClick={handleClose}
-              aria-label={variant === "drawer" ? "Close assistant" : "Return to Care Orbit"}
+              aria-label={variant === "drawer" ? strings.assistant.close : strings.returnToOrbit}
               className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-semibold hover:opacity-90"
               style={{
                 borderColor: "var(--np-border)",
@@ -785,7 +873,7 @@ export function UniversalAssistant({
               }}
             >
               <X className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Close</span>
+              <span className="hidden sm:inline">{strings.assistant.close}</span>
             </button>
           </div>
         </div>
@@ -851,7 +939,7 @@ export function UniversalAssistant({
                 style={{ backgroundColor: "var(--np-primary)" }}
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Return to Conversation
+                {strings.assistant.returnToChat}
               </button>
             </div>
           </div>
@@ -882,14 +970,20 @@ export function UniversalAssistant({
                 <button
                   type="button"
                   onClick={() => {
-                    if (isSpeaking && !isPaused) {
-                      window.speechSynthesis?.pause();
-                      setIsPaused(true);
-                    } else if (isPaused) {
-                      window.speechSynthesis?.resume();
-                      setIsPaused(false);
+                    const audio = audioElRef.current;
+                    if (audio && !audio.ended) {
+                      if (!audio.paused) {
+                        audio.pause();
+                        setIsPaused(true);
+                      } else {
+                        setIsPaused(false);
+                        void audio.play();
+                      }
+                    } else if (lastSpokenRef.current) {
+                      const last = lastSpokenRef.current;
+                      void speakResponse(last.displayText, last.language, last.speechText, last.mood);
                     } else if (activeCaption) {
-                      speakResponse(activeCaption, lang);
+                      void speakResponse(activeCaption, lang);
                     }
                   }}
                   aria-label={isSpeaking && !isPaused ? "Pause speech" : "Play speech"}
@@ -913,7 +1007,14 @@ export function UniversalAssistant({
                 </button>
                 <button
                   type="button"
-                  onClick={() => activeCaption && speakResponse(activeCaption, lang)}
+                  onClick={() => {
+                    if (lastSpokenRef.current) {
+                      const last = lastSpokenRef.current;
+                      void speakResponse(last.displayText, last.language, last.speechText, last.mood);
+                    } else if (activeCaption) {
+                      void speakResponse(activeCaption, lang);
+                    }
+                  }}
                   aria-label="Replay last response"
                   className="rounded-lg border p-1.5"
                   style={{ borderColor: "var(--np-border)", backgroundColor: "var(--np-bg)" }}
@@ -946,14 +1047,24 @@ export function UniversalAssistant({
                   max={1.4}
                   step={0.15}
                   value={speechRate}
-                  onChange={(e) => setSpeechRate(Number(e.target.value))}
+                  onChange={(e) => {
+                    const nextRate = Number(e.target.value);
+                    setSpeechRate(nextRate);
+                    if (audioElRef.current) audioElRef.current.playbackRate = nextRate;
+                  }}
                   className="w-20 accent-[#0F4C45]"
                 />
+                {speechLoading && (
+                  <span className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold" style={{ color: "var(--np-primary)" }}>
+                    <Sparkles className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    {strings.assistant.speechLoading}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: "var(--np-text-muted)" }}>
                 <span>
-                  Profile:{" "}
+                  {strings.assistant.profileLabel}{" "}
                   <strong style={{ color: "var(--np-text)" }}>
                     {session?.actingOnBehalfOf
                       ? `${session.actingOnBehalfOf.patientName} (via ${session.userName})`
@@ -982,7 +1093,7 @@ export function UniversalAssistant({
                     className="font-semibold hover:underline"
                     style={{ color: "var(--np-primary)" }}
                   >
-                    + Attach lab report
+                    {strings.assistant.attachReport}
                   </button>
                 )}
               </div>
@@ -990,8 +1101,30 @@ export function UniversalAssistant({
 
             {session?.sharedDeviceMode && (
               <p className="mx-auto mt-1.5 max-w-3xl rounded-lg bg-[#FDF5E7] px-2.5 py-1 text-[11px] text-[#855207]">
-                Shared-device privacy active: auto-readout is paused.
+                {strings.assistant.sharedDevicePaused}
               </p>
+            )}
+
+            {speechError && (
+              <div className="mx-auto mt-1.5 flex max-w-3xl flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7B7B7] bg-[#FCEEEE] px-2.5 py-1 text-[11px] text-[#8E2323]">
+                <span>{speechError}</span>
+                {activeCaption && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const last = lastSpokenRef.current;
+                      if (last) {
+                        void speakResponse(last.displayText, last.language, last.speechText, last.mood);
+                      } else {
+                        void speakResponse(activeCaption, lang);
+                      }
+                    }}
+                    className="rounded border border-[#B83B3B] bg-white px-2 py-0.5 font-semibold"
+                  >
+                    {strings.assistant.retrySpeech}
+                  </button>
+                )}
+              </div>
             )}
           </div>
         </section>
@@ -1056,7 +1189,7 @@ export function UniversalAssistant({
         <div className="mx-auto flex w-full max-w-3xl flex-col space-y-3">
           {/* Quick Suggested Prompts */}
           <div className="flex flex-wrap gap-1.5">
-            {SAMPLE_PROMPTS.map((p) => (
+            {Object.values(strings.assistant.prompts).map((p) => (
               <button
                 key={p.label}
                 type="button"
@@ -1092,7 +1225,10 @@ export function UniversalAssistant({
           )}
 
           {/* Chronological Messages */}
-          {turns.map((turn) => (
+          {turns.map((turn) => {
+            const turnText = turn.id === "welcome-1" ? strings.assistant.welcome : turn.text;
+            const turnLang = turn.id === "welcome-1" ? lang : turn.language;
+            return (
             <div
               key={turn.id}
               className={`rounded-2xl border p-4 text-sm ${
@@ -1110,14 +1246,28 @@ export function UniversalAssistant({
                 style={{ color: "var(--np-text-muted)" }}
               >
                 <span className="font-bold uppercase tracking-wide">
-                  {turn.speaker === "user" ? "You" : "NIROPATH Bot"} · {turn.language.toUpperCase()}
+                  {turn.speaker === "user" ? "You" : "NIROPATH Bot"} · {turnLang.toUpperCase()}
                 </span>
-                <span>
-                  {new Date(turn.timestamp).toLocaleTimeString("en-IN", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </span>
+                <div className="flex items-center gap-2">
+                  {turn.speaker === "assistant" && (
+                    <button
+                      type="button"
+                      onClick={() => void speakResponse(turnText, turnLang, turn.speechText, turn.mood)}
+                      aria-label="Speak this response"
+                      className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold hover:opacity-90"
+                      style={{ borderColor: "var(--np-border)", color: "var(--np-primary)" }}
+                    >
+                      <Volume2 className="h-3 w-3" aria-hidden="true" />
+                      Listen
+                    </button>
+                  )}
+                  <span>
+                    {new Date(turn.timestamp).toLocaleTimeString("en-IN", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </span>
+                </div>
               </div>
 
               {turn.response?.contextUsed && (
@@ -1126,7 +1276,7 @@ export function UniversalAssistant({
                 </p>
               )}
 
-              <p className="leading-relaxed">{turn.text}</p>
+              <p className="leading-relaxed">{turnText}</p>
 
               {turn.response && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -1395,7 +1545,8 @@ export function UniversalAssistant({
                 </div>
               )}
             </div>
-          ))}
+            );
+          })}
           <div ref={messagesEndRef} />
         </div>
       </section>
@@ -1456,7 +1607,7 @@ export function UniversalAssistant({
                   className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
                   style={{ backgroundColor: "var(--np-primary)" }}
                 >
-                  Send Transcript
+                  {strings.assistant.sendTranscript}
                 </button>
               </div>
             </div>
@@ -1521,12 +1672,12 @@ export function UniversalAssistant({
               {listening ? (
                 <>
                   <MicOff className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Stop</span>
+                  <span className="hidden sm:inline">{strings.assistant.stopBtn}</span>
                 </>
               ) : (
                 <>
                   <Mic className="h-4 w-4" style={{ color: "var(--np-primary)" }} aria-hidden="true" />
-                  <span className="hidden sm:inline">Voice</span>
+                  <span className="hidden sm:inline">{strings.assistant.voiceBtn}</span>
                 </>
               )}
             </button>

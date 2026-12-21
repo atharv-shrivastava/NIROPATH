@@ -4,12 +4,14 @@ import React, { useEffect, useState } from "react";
 import { Building2, CheckCircle2, FileSpreadsheet, MessageSquare } from "lucide-react";
 import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR, formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import type { ProviderQuotationDraft } from "@/lib/store";
 import type { BookingRecord, ProviderCard, ReconciliationReport } from "@/lib/types";
 import { Card, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 
 export default function ProviderPortalPage() {
   const { session } = useSession();
+  const provStrings = getStrings(session?.language ?? "en").pages.partner;
   const [facility, setFacility] = useState<ProviderCard | null>(null);
   const [quotes, setQuotes] = useState<ProviderQuotationDraft[]>([]);
   const [bookings, setBookings] = useState<BookingRecord[]>([]);
@@ -80,9 +82,9 @@ export default function ProviderPortalPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <StatusChip label={`Provider Portal · Active Role: ${session?.role}`} tone="sage" />
+          <StatusChip label={`${provStrings.patientPortal} · Active Role: ${session?.role}`} tone="sage" />
           <h1 className="mt-2 text-2xl font-bold text-[#132624]">
-            {facility.name} — Facility Workspace
+            {facility.name}
           </h1>
           <p className="mt-1 text-sm text-[#475E5B]">
             Scoped facility profile, tariff catalogue, versioned quotations, bookings, and CareCost Guardian clarification inbox. Provider subscription never influences patient ranking.

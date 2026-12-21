@@ -4,12 +4,16 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowUpDown, Info } from "lucide-react";
 import { trackEvent } from "@/lib/analytics-client";
+import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR, formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import { REFERENCE_CITY_PRESETS } from "@/lib/real-data/types";
 import type { ProviderCard } from "@/lib/types";
 import { Card, EmptyState, ProvenanceBadge, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 
 export default function ComparePage() {
+  const { session } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.compare;
   const [providers, setProviders] = useState<ProviderCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [city, setCity] = useState("bhopal");
@@ -94,10 +98,10 @@ export default function ComparePage() {
     <div className="space-y-5">
       <div>
         <h1 className="text-2xl font-bold text-[#132624]">
-          Provider Comparison & Explainable Ranking
+          {t.title}
         </h1>
         <p className="mt-1 text-sm text-[#475E5B]">
-          Compare 2 to 4 providers side-by-side. Weights adjust ranking transparently; required scheme/safety constraints remain hard filters, and sponsored listings never affect scores.
+          {t.subtitle}
         </p>
       </div>
 
@@ -106,7 +110,7 @@ export default function ComparePage() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
           <div>
             <label htmlFor="w-cost" className="block text-xs font-semibold text-[#132624]">
-              Cost Weight: {costWeight}%
+              {t.costWeight}: {costWeight}%
             </label>
             <input
               id="w-cost"
@@ -120,7 +124,7 @@ export default function ComparePage() {
           </div>
           <div>
             <label htmlFor="w-dist" className="block text-xs font-semibold text-[#132624]">
-              Distance Weight: {distanceWeight}%
+              {t.distanceWeight}: {distanceWeight}%
             </label>
             <input
               id="w-dist"
@@ -134,7 +138,7 @@ export default function ComparePage() {
           </div>
           <div>
             <label htmlFor="w-ver" className="block text-xs font-semibold text-[#132624]">
-              Verification & Freshness: {verifiedWeight}%
+              {t.verifiedWeight}: {verifiedWeight}%
             </label>
             <input
               id="w-ver"
@@ -154,7 +158,7 @@ export default function ComparePage() {
                 onChange={(e) => setRequireEmpanelled(e.target.checked)}
                 className="h-4 w-4 accent-[#0F5C54]"
               />
-              Hard constraint: Verified Empanelled
+              {t.hardConstraint}
             </label>
             <div className="flex flex-wrap items-center gap-2">
               <select

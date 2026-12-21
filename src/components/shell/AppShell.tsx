@@ -29,25 +29,28 @@ import {
 import { useDemoAuth } from "@/components/auth/DemoAuthProvider";
 import { useSession } from "@/components/providers/SessionProvider";
 import { getStrings } from "@/lib/i18n";
+import { toggleAppTheme, useAppTheme } from "@/lib/theme";
 import type { AppLanguage, UserRole } from "@/lib/types";
 import { UniversalAssistant } from "@/components/assistant/UniversalAssistant";
 
-const PATIENT_NAV_LINKS = [
-  { href: "/user/dashboard", label: "Care Portal Home", icon: Orbit },
-  { href: "/intelligence", label: "Intelligence Hub (9 Reqs)", icon: Sparkles },
-  { href: "/assistant", label: "AI Navigator", icon: Sparkles },
-  { href: "/healthmap", label: "HealthMap", icon: MapPin },
-  { href: "/discover", label: "Discover Care", icon: Compass },
-  { href: "/cost-intelligence", label: "Cost Intelligence", icon: Calculator },
-  { href: "/schemes", label: "Scheme Navigator", icon: Scale },
-  { href: "/compare", label: "Compare Providers", icon: Scale },
-  { href: "/care-plan", label: "Care Journey", icon: Activity },
-  { href: "/records", label: "Medical Records", icon: FileText },
-  { href: "/guardian", label: "Fair-Bill AI / Guardian", icon: ShieldAlert },
-  { href: "/appointments", label: "Appointments", icon: Calendar },
-  { href: "/business", label: "Business Model", icon: FileText },
-  { href: "/settings", label: "Settings & Consent", icon: Settings },
-];
+function getPatientNavLinks(links: ReturnType<typeof getStrings>["nav"]["links"]) {
+  return [
+    { href: "/user/dashboard", label: links.home, icon: Orbit },
+    { href: "/intelligence", label: links.intelligence, icon: Sparkles },
+    { href: "/assistant", label: links.assistant, icon: Sparkles },
+    { href: "/healthmap", label: links.healthmap, icon: MapPin },
+    { href: "/discover", label: links.discover, icon: Compass },
+    { href: "/cost-intelligence", label: links.cost, icon: Calculator },
+    { href: "/schemes", label: links.schemes, icon: Scale },
+    { href: "/compare", label: links.compare, icon: Scale },
+    { href: "/care-plan", label: links.carePlan, icon: Activity },
+    { href: "/records", label: links.records, icon: FileText },
+    { href: "/guardian", label: links.guardian, icon: ShieldAlert },
+    { href: "/appointments", label: links.appointments, icon: Calendar },
+    { href: "/business", label: links.business, icon: FileText },
+    { href: "/settings", label: links.settings, icon: Settings },
+  ];
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -55,14 +58,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { demoUser, logoutDemo } = useDemoAuth();
   const { session, assistantOpen, setAssistantOpen, updateSession } = useSession();
   const [drawerMenuOpen, setDrawerMenuOpen] = useState(false);
-  const [darkTheme, setDarkTheme] = useState(false);
+  const theme = useAppTheme();
+  const darkTheme = theme === "dark";
 
   const toggleTheme = () => {
-    const next = !darkTheme;
-    setDarkTheme(next);
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme = next ? "dark" : "light";
-    }
+    toggleAppTheme();
   };
 
   // Dedicated standalone shells: Unified /login, Admin Control Centre, and Partner Hub
@@ -76,46 +76,47 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const lang = session?.language ?? "en";
   const strings = getStrings(lang);
+  const navLinks = getPatientNavLinks(strings.nav.links);
   const isHome = pathname === "/" || pathname === "/home" || pathname === "/user/dashboard";
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8F7F3] text-[#132624]">
+    <div className="flex min-h-screen flex-col text-[var(--np-text)]">
       {/* Skip to main content for keyboard/screen-reader users */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-[#0F5C54] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-xl focus:bg-[#082F35] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
       >
-        Skip to main content
+        {strings.nav.skipToMain}
       </a>
 
-      {/* Top Sticky Header */}
-      <header className="sticky top-0 z-30 border-b border-[#D4DFDC] bg-white/95 backdrop-blur">
+      {/* Top Sticky Header — Clinical Futurism Glass */}
+      <header className="cf-glass sticky top-0 z-30 rounded-none border-x-0 border-t-0">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-6">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setDrawerMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[#D4DFDC] bg-white text-[#132624] hover:bg-[#EDF2EF]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--np-border-strong)] bg-[var(--np-surface-solid)] text-[var(--np-text)] hover:bg-[var(--np-primary-soft)]"
             >
               <Menu className="h-5 w-5" aria-hidden="true" />
             </button>
             <Link href="/home" className="flex items-center gap-2">
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#0F5C54] text-white">
+              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#23AFA5] to-[#63B7DC] text-white shadow-[0_6px_18px_rgba(35,175,165,0.3)]">
                 <Orbit className="h-5 w-5" aria-hidden="true" />
               </span>
               <span className="leading-tight">
-                <span className="block text-sm font-extrabold tracking-tight text-[#132624] sm:text-base">
+                <span className="block text-sm font-extrabold tracking-tight text-[var(--np-text)] sm:text-base">
                   {strings.appName}
                 </span>
-                <span className="hidden text-[11px] text-[#475E5B] sm:block">
+                <span className="hidden text-[11px] text-[var(--np-text-muted)] sm:block">
                   {strings.tagline}
                 </span>
               </span>
             </Link>
           </div>
 
-          {/* Right Global Controls: Role, Language, Emergency, Ask AI */}
+          {/* Right Global Controls: Role, Language, Theme, Emergency, Ask AI */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             <label htmlFor="global-role-select" className="sr-only">
               Active User Role
@@ -124,7 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               id="global-role-select"
               value={session?.role ?? "patient"}
               onChange={(e) => void updateSession({ role: e.target.value as UserRole })}
-              className="max-w-[130px] rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] px-2 py-1.5 text-xs font-semibold text-[#132624] sm:max-w-none"
+              className="max-w-[130px] rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-2 py-1.5 text-xs font-semibold text-[var(--np-text)] sm:max-w-none"
             >
               <option value="patient">Role: Patient</option>
               <option value="caregiver">Role: Caregiver Delegate</option>
@@ -137,13 +138,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <label htmlFor="global-lang-select" className="sr-only">
               Display Language
             </label>
-            <div className="hidden items-center gap-1 rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] px-2 py-1 sm:flex">
-              <Globe className="h-3.5 w-3.5 text-[#0F5C54]" aria-hidden="true" />
+            <div className="hidden items-center gap-1 rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-2 py-1 sm:flex">
+              <Globe className="h-3.5 w-3.5 text-[#23AFA5]" aria-hidden="true" />
               <select
                 id="global-lang-select"
                 value={lang}
                 onChange={(e) => void updateSession({ language: e.target.value as AppLanguage })}
-                className="bg-transparent text-xs font-semibold text-[#132624] focus:outline-none"
+                className="bg-transparent text-xs font-semibold text-[var(--np-text)] focus:outline-none"
               >
                 <option value="en">EN</option>
                 <option value="hi">हिन्दी</option>
@@ -156,18 +157,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={toggleTheme}
               aria-label={darkTheme ? "Switch to light theme" : "Switch to dark theme"}
               title={darkTheme ? "Light theme" : "Dark theme"}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] text-[#132624] hover:bg-[#EDF2EF]"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] text-[var(--np-text)] hover:bg-[var(--np-primary-soft)]"
             >
               {darkTheme ? (
-                <Sun className="h-3.5 w-3.5 text-[#B87A1E]" aria-hidden="true" />
+                <Sun className="h-3.5 w-3.5 text-[#F0B44B]" aria-hidden="true" />
               ) : (
-                <Moon className="h-3.5 w-3.5 text-[#0F4C45]" aria-hidden="true" />
+                <Moon className="h-3.5 w-3.5 text-[#082F35]" aria-hidden="true" />
               )}
             </button>
 
             <Link
               href="/emergency"
-              className="inline-flex items-center gap-1 rounded-xl border border-[#E7B7B7] bg-[#FCEEEE] px-2.5 py-1.5 text-xs font-bold text-[#8E2323] hover:bg-[#F9DADA]"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#EAB6BC] bg-[#FDEDEF] px-2.5 py-1.5 text-xs font-bold text-[#A62D38] hover:opacity-90"
             >
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{strings.emergencyCta}</span>
@@ -179,26 +180,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => {
                   void logoutDemo().then(() => router.push("/login"));
                 }}
-                title="Sign out"
-                className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] px-2.5 py-1.5 text-xs font-semibold text-[#132624] hover:bg-[#EDF2EF]"
+                title={strings.nav.logout}
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-2.5 py-1.5 text-xs font-semibold text-[var(--np-text)] hover:bg-[var(--np-primary-soft)]"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Logout</span>
+                <span className="hidden sm:inline">{strings.nav.logout}</span>
               </button>
             ) : (
               <Link
                 href="/login"
-                className="inline-flex items-center gap-1 rounded-xl border border-[#D4DFDC] bg-[#F8F7F3] px-2.5 py-1.5 text-xs font-semibold text-[#132624] hover:bg-[#EDF2EF]"
+                className="inline-flex items-center gap-1 rounded-xl border border-[var(--np-border)] bg-[var(--np-surface-solid)] px-2.5 py-1.5 text-xs font-semibold text-[var(--np-text)] hover:bg-[var(--np-primary-soft)]"
               >
                 <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Login</span>
+                <span className="hidden sm:inline">{strings.nav.login}</span>
               </Link>
             )}
 
             <button
               type="button"
               onClick={() => setAssistantOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C54] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4640]"
+              className="cf-gradient-btn inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold"
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span className="hidden sm:inline">{strings.askNiropath}</span>
@@ -208,7 +209,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Synthetic Data & Non-Diagnosis Disclosure Strip */}
-        <div className="border-t border-[#E4ECEA] bg-[#EDF2EF] px-3 py-1 text-center text-[11px] font-medium text-[#354E47]">
+        <div className="border-t border-[var(--np-border)] bg-[var(--np-surface-warm)] px-3 py-1 text-center text-[11px] font-medium text-[var(--np-text-muted)]">
           {strings.syntheticBanner}
         </div>
 
@@ -254,12 +255,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Phone Bottom Navigation Bar (<768px) */}
       <nav
         aria-label="Mobile quick navigation"
-        className="fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 border-t border-[#D4DFDC] bg-white/95 backdrop-blur md:hidden"
+        className="cf-glass fixed bottom-0 left-0 right-0 z-30 grid grid-cols-5 rounded-none border-x-0 border-b-0 md:hidden"
       >
         <Link
           href="/home"
-          className={`flex flex-col items-center justify-center py-2 text-[11px] font-semibold ${
-            isHome ? "text-[#0F5C54]" : "text-[#475E5B]"
+          className={`flex flex-col items-center justify-center py-2 text-[11px] font-bold ${
+            isHome ? "text-[var(--np-primary)]" : "text-[var(--np-text-muted)]"
           }`}
         >
           <Orbit className="h-5 w-5" aria-hidden="true" />
@@ -268,15 +269,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setAssistantOpen(true)}
-          className="flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-[#0F5C54]"
+          className="flex flex-col items-center justify-center py-2 text-[11px] font-bold text-[var(--np-primary)]"
         >
           <Sparkles className="h-5 w-5" aria-hidden="true" />
           <span>{strings.nav.assistant}</span>
         </button>
         <Link
           href="/discover"
-          className={`flex flex-col items-center justify-center py-2 text-[11px] font-semibold ${
-            pathname.startsWith("/discover") ? "text-[#0F5C54]" : "text-[#475E5B]"
+          className={`flex flex-col items-center justify-center py-2 text-[11px] font-bold ${
+            pathname.startsWith("/discover") ? "text-[var(--np-primary)]" : "text-[var(--np-text-muted)]"
           }`}
         >
           <Compass className="h-5 w-5" aria-hidden="true" />
@@ -284,8 +285,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
         <Link
           href="/care-plan"
-          className={`flex flex-col items-center justify-center py-2 text-[11px] font-semibold ${
-            pathname.startsWith("/care-plan") ? "text-[#0F5C54]" : "text-[#475E5B]"
+          className={`flex flex-col items-center justify-center py-2 text-[11px] font-bold ${
+            pathname.startsWith("/care-plan") ? "text-[var(--np-primary)]" : "text-[var(--np-text-muted)]"
           }`}
         >
           <Activity className="h-5 w-5" aria-hidden="true" />
@@ -294,7 +295,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <button
           type="button"
           onClick={() => setDrawerMenuOpen(true)}
-          className="flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-[#475E5B]"
+          className="flex flex-col items-center justify-center py-2 text-[11px] font-bold text-[var(--np-text-muted)]"
         >
           <Menu className="h-5 w-5" aria-hidden="true" />
           <span>{strings.nav.more}</span>
@@ -316,7 +317,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 flex h-full w-80 max-w-[85vw] flex-col border-r border-[#D4DFDC] bg-white p-4">
             <div className="flex items-center justify-between border-b border-[#E4ECEA] pb-3">
               <span className="text-base font-extrabold text-[#0F5C54]">
-                NIROPATH Modules
+                {strings.nav.modulesTitle}
               </span>
               <button
                 type="button"
@@ -329,7 +330,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="mt-3 flex items-center gap-2 sm:hidden">
-              <span className="text-xs font-semibold text-[#475E5B]">Language:</span>
+              <span className="text-xs font-semibold text-[#475E5B]">{strings.nav.languageLabel}</span>
               {(["en", "hi", "hinglish"] as AppLanguage[]).map((code) => (
                 <button
                   key={code}
@@ -347,7 +348,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <nav className="mt-3 flex-1 space-y-1 overflow-y-auto">
-              {PATIENT_NAV_LINKS.map((item) => {
+              {navLinks.map((item) => {
                 const Icon = item.icon;
                 const active = pathname === item.href;
                 return (

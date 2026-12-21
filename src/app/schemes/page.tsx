@@ -3,7 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileCheck2, ShieldAlert } from "lucide-react";
 import { trackEvent } from "@/lib/analytics-client";
+import { useSession } from "@/components/providers/SessionProvider";
 import { formatINR, formatShortDate } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
 import type { SchemeEligibilityStatus, SchemeStatusCard } from "@/lib/types";
 import { Card, ProvenanceBadge, SkeletonCard, StatusChip } from "@/components/ui/Primitives";
 
@@ -21,6 +23,8 @@ function eligibilityLabel(status: SchemeEligibilityStatus) {
 }
 
 export default function SchemesPage() {
+  const { session } = useSession();
+  const t = getStrings(session?.language ?? "en").pages.schemes;
   const [schemes, setSchemes] = useState<SchemeStatusCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasAyushmanCard, setHasAyushmanCard] = useState(false);
@@ -57,15 +61,15 @@ export default function SchemesPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-[#132624]">Scheme Navigator</h1>
+        <h1 className="text-2xl font-bold text-[#132624]">{t.title}</h1>
         <p className="mt-1 text-sm text-[#475E5B]">
-          Discover potentially relevant health schemes with explicit separation between <strong>scheme eligibility</strong>, <strong>provider empanelment</strong>, and <strong>ABDM digital connectivity</strong>. NIROPATH never displays an unsupported &ldquo;Approved&rdquo; badge or submits claims without confirmation.
+          {t.subtitle}
         </p>
       </div>
 
       {/* Declared User Criteria */}
       <Card>
-        <h2 className="text-sm font-bold text-[#132624]">Declared Household Criteria (Demo Rules)</h2>
+        <h2 className="text-sm font-bold text-[#132624]">{t.criteriaTitle}</h2>
         <div className="mt-3 flex flex-wrap gap-4 text-xs font-semibold text-[#132624]">
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -74,7 +78,7 @@ export default function SchemesPage() {
               onChange={(e) => setHasAyushmanCard(e.target.checked)}
               className="h-4 w-4 accent-[#0F5C54]"
             />
-            Holds Ayushman PM-JAY Card
+            {t.ayushmanHold}
           </label>
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -83,7 +87,7 @@ export default function SchemesPage() {
               onChange={(e) => setHasRationCard(e.target.checked)}
               className="h-4 w-4 accent-[#0F5C54]"
             />
-            Maharashtra Yellow/Orange Ration Card
+            {t.rationHold}
           </label>
           <label className="flex cursor-pointer items-center gap-2">
             <input
@@ -92,14 +96,14 @@ export default function SchemesPage() {
               onChange={(e) => setHasCghsCard(e.target.checked)}
               className="h-4 w-4 accent-[#0F5C54]"
             />
-            CGHS Beneficiary Card
+            {t.cghsHold}
           </label>
           <button
             type="button"
             onClick={() => void recheckCriteria()}
             className="rounded-xl bg-[#0F5C54] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#0B4640]"
           >
-            Update Scheme Guidance
+            {t.updateBtn}
           </button>
         </div>
       </Card>

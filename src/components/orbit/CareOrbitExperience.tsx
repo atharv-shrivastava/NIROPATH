@@ -201,75 +201,146 @@ export function CareOrbitExperience({
         host.innerHTML = "";
         host.appendChild(renderer.domElement);
 
-        // Soft studio lighting
-        scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-        dirLight.position.set(4, 6, 5);
-        scene.add(dirLight);
+        // Soft clinical futurism studio lighting
+        scene.add(new THREE.AmbientLight(0xbbeee8, 0.55));
+        const keyLight = new THREE.PointLight(0x65d6cc, 2.4, 24);
+        keyLight.position.set(3.5, 4, 4.5);
+        scene.add(keyLight);
+        const rimLight = new THREE.PointLight(0x63b7dc, 1.9, 24);
+        rimLight.position.set(-4, -2, 3);
+        scene.add(rimLight);
 
         const orbitGroup = new THREE.Group();
         scene.add(orbitGroup);
 
-        // Central nucleus
-        const coreGeo = new THREE.IcosahedronGeometry(0.92, 2);
-        const coreMat = new THREE.MeshStandardMaterial({
-          color: 0x0f5c54,
-          roughness: 0.35,
-          metalness: 0.1,
+        // Central translucent intelligence nucleus + glowing wireframe lattice
+        const coreGeo = new THREE.IcosahedronGeometry(0.95, 2);
+        const coreMat = new THREE.MeshPhysicalMaterial({
+          color: 0x23afa5,
+          emissive: 0x0c444b,
+          emissiveIntensity: 0.55,
+          roughness: 0.18,
+          metalness: 0.2,
+          transparent: true,
+          opacity: 0.86,
         });
         const coreMesh = new THREE.Mesh(coreGeo, coreMat);
         orbitGroup.add(coreMesh);
 
-        // Orbital rings
-        const ringGeo = new THREE.TorusGeometry(2.75, 0.025, 16, 96);
-        const ringMat = new THREE.MeshBasicMaterial({
-          color: 0x5d7a72,
+        const wireGeo = new THREE.IcosahedronGeometry(1.18, 1);
+        const wireMat = new THREE.MeshBasicMaterial({
+          color: 0x65d6cc,
+          wireframe: true,
           transparent: true,
-          opacity: 0.45,
+          opacity: 0.34,
+        });
+        const wireMesh = new THREE.Mesh(wireGeo, wireMat);
+        orbitGroup.add(wireMesh);
+
+        // Atmospheric particle field
+        const pCount = 110;
+        const pPositions = new Float32Array(pCount * 3);
+        for (let i = 0; i < pCount; i++) {
+          const r = 3.2 + Math.random() * 2.8;
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          pPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+          pPositions[i * 3 + 1] = r * Math.cos(phi) * 0.65;
+          pPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+        }
+        const pGeo = new THREE.BufferGeometry();
+        pGeo.setAttribute("position", new THREE.BufferAttribute(pPositions, 3));
+        const pMat = new THREE.PointsMaterial({
+          color: 0x65d6cc,
+          size: 0.045,
+          transparent: true,
+          opacity: 0.55,
+        });
+        const particles = new THREE.Points(pGeo, pMat);
+        scene.add(particles);
+
+        // Orbital rings (aqua & sky blue)
+        const ringGeo = new THREE.TorusGeometry(2.75, 0.022, 16, 112);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x65d6cc,
+          transparent: true,
+          opacity: 0.52,
         });
         const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-        ringMesh.rotation.x = Math.PI / 2.3;
+        ringMesh.rotation.x = Math.PI / 2.25;
         orbitGroup.add(ringMesh);
 
-        const outerRingGeo = new THREE.TorusGeometry(3.15, 0.014, 12, 96);
+        const outerRingGeo = new THREE.TorusGeometry(3.22, 0.014, 12, 112);
         const outerRingMat = new THREE.MeshBasicMaterial({
-          color: 0xc8821a,
+          color: 0x63b7dc,
           transparent: true,
-          opacity: 0.25,
+          opacity: 0.34,
         });
         const outerRing = new THREE.Mesh(outerRingGeo, outerRingMat);
-        outerRing.rotation.x = Math.PI / 2.3;
-        outerRing.rotation.y = 0.18;
+        outerRing.rotation.x = Math.PI / 2.4;
+        outerRing.rotation.y = 0.22;
         orbitGroup.add(outerRing);
 
-        // 6 orbital node spheres
+        // 6 orbital node spheres + animated connecting filaments to core
         const nodeMeshes: { id: string; mesh: InstanceType<typeof THREE.Mesh>; baseAngle: number }[] = [];
         modules.forEach((mod, i) => {
           const angle = (i / modules.length) * Math.PI * 2;
           const isHighlighted = highlightedModules.includes(mod.id);
-          const geo = new THREE.SphereGeometry(isHighlighted ? 0.34 : 0.26, 24, 24);
+          const nodePos = new THREE.Vector3(
+            Math.cos(angle) * 2.75,
+            Math.sin(angle * 2) * 0.42,
+            Math.sin(angle) * 2.18
+          );
+          const geo = new THREE.SphereGeometry(isHighlighted ? 0.34 : 0.25, 24, 24);
           const mat = new THREE.MeshStandardMaterial({
-            color: isHighlighted ? 0xc8821a : 0x0f5c54,
-            roughness: 0.3,
-            metalness: 0.15,
+            color: isHighlighted ? 0xf0b44b : 0x65d6cc,
+            emissive: isHighlighted ? 0x8a5300 : 0x0c444b,
+            emissiveIntensity: 0.6,
+            roughness: 0.2,
+            metalness: 0.35,
           });
           const mesh = new THREE.Mesh(geo, mat);
-          mesh.position.set(
-            Math.cos(angle) * 2.75,
-            Math.sin(angle) * 0.48,
-            Math.sin(angle) * 2.15
-          );
+          mesh.position.copy(nodePos);
           orbitGroup.add(mesh);
+
+          // Connecting filament from core to node
+          const lineGeo = new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(0, 0, 0),
+            nodePos,
+          ]);
+          const lineMat = new THREE.LineBasicMaterial({
+            color: isHighlighted ? 0xf0b44b : 0x65d6cc,
+            transparent: true,
+            opacity: isHighlighted ? 0.65 : 0.28,
+          });
+          orbitGroup.add(new THREE.Line(lineGeo, lineMat));
+
           nodeMeshes.push({ id: mod.id, mesh, baseAngle: angle });
         });
 
         let pointerX = 0;
         let pointerY = 0;
+        let dragOffset = 0;
+        let isDragging = false;
+        let lastDragX = 0;
+        const onPointerDown = (e: PointerEvent) => {
+          isDragging = true;
+          lastDragX = e.clientX;
+        };
+        const onPointerUp = () => {
+          isDragging = false;
+        };
         const onPointerMove = (e: PointerEvent) => {
           const rect = host.getBoundingClientRect();
-          pointerX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.25;
-          pointerY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.18;
+          pointerX = ((e.clientX - rect.left) / rect.width - 0.5) * 0.28;
+          pointerY = ((e.clientY - rect.top) / rect.height - 0.5) * 0.2;
+          if (isDragging) {
+            dragOffset += (e.clientX - lastDragX) * 0.006;
+            lastDragX = e.clientX;
+          }
         };
+        host.addEventListener("pointerdown", onPointerDown);
+        window.addEventListener("pointerup", onPointerUp);
         host.addEventListener("pointermove", onPointerMove);
 
         const onResize = () => {
@@ -288,12 +359,15 @@ export function CareOrbitExperience({
 
         const animate = () => {
           if (cancelled) return;
-          t += 0.0028; // Slow, calm rotation (PRD 5.3)
+          t += 0.0026; // Calm, smooth orbital motion
           frameCount += 1;
 
-          coreMesh.rotation.y = t * 1.4;
-          orbitGroup.rotation.y = t + pointerX;
-          orbitGroup.rotation.x = 0.08 + pointerY * 0.4;
+          coreMesh.rotation.y = t * 1.6;
+          wireMesh.rotation.y = -t * 1.1;
+          wireMesh.rotation.x = Math.sin(t * 2) * 0.2;
+          particles.rotation.y = t * 0.35;
+          orbitGroup.rotation.y = t + dragOffset + pointerX;
+          orbitGroup.rotation.x = 0.1 + pointerY * 0.35;
 
           renderer.render(scene, camera);
 
@@ -321,6 +395,8 @@ export function CareOrbitExperience({
         cleanup = () => {
           cancelAnimationFrame(rafId);
           window.removeEventListener("resize", onResize);
+          host.removeEventListener("pointerdown", onPointerDown);
+          window.removeEventListener("pointerup", onPointerUp);
           host.removeEventListener("pointermove", onPointerMove);
           renderer.dispose();
         };
@@ -364,24 +440,24 @@ export function CareOrbitExperience({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/healthmap"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4DFDC] bg-white px-3 py-2 text-xs font-semibold text-[#132624] hover:bg-[#EDF2EF]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-semibold text-[#082F35] hover:border-[#0B5F5B] hover:bg-[#E3F5F3]"
           >
-            <MapPin className="h-4 w-4 text-[#0F5C54]" aria-hidden="true" />
+            <MapPin className="h-4 w-4 text-[#0B5F5B]" aria-hidden="true" />
             HealthMap
           </Link>
           <button
             type="button"
             onClick={() => void updateSession({ orbit2DMode: !session?.orbit2DMode })}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#D4DFDC] bg-white px-3 py-2 text-xs font-semibold text-[#132624] hover:bg-[#EDF2EF]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#59777B] bg-white px-3 py-2 text-xs font-semibold text-[#082F35] hover:border-[#0B5F5B] hover:bg-[#E3F5F3]"
           >
-            <ListTree className="h-4 w-4 text-[#0F5C54]" aria-hidden="true" />
+            <ListTree className="h-4 w-4 text-[#0B5F5B]" aria-hidden="true" />
             {session?.orbit2DMode ? strings.open3DMode : strings.open2DMode}
           </button>
 
           <button
             type="button"
             onClick={() => setAssistantOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F5C54] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0B4640]"
+            className="cf-gradient-btn inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold"
           >
             <Sparkles className="h-4 w-4" aria-hidden="true" />
             {strings.askNiropath}
@@ -400,10 +476,11 @@ export function CareOrbitExperience({
         </div>
       )}
 
-      {/* Main Orbit Stage (3D WebGL OR Accessible 2D Radial Fallback) */}
-      <div className="relative overflow-hidden rounded-3xl border border-[#D4DFDC] bg-gradient-to-b from-[#FFFFFF] via-[#F8F7F3] to-[#EDF2EF]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4ECEA] px-4 py-2.5 text-xs text-[#475E5B]">
-          <span>
+      {/* Main Orbit Stage — Clinical Futurism Midnight Chamber (3D WebGL OR Accessible 2D Radial Fallback) */}
+      <div className="cf-chamber cf-grid-overlay relative overflow-hidden rounded-3xl border border-[#65D6CC]/25 shadow-[0_24px_60px_rgba(8,47,53,0.28)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#06252A]/55 px-4 py-2.5 text-xs text-[#B7DDD9] backdrop-blur">
+          <span className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-[#65D6CC]" aria-hidden="true" />
             {use2DFallback
               ? webglFailed
                 ? "2D Accessible Orbit (WebGL unavailable)"
@@ -411,18 +488,18 @@ export function CareOrbitExperience({
                 ? "2D Static Orbit (Reduced motion active)"
                 : "2D Accessible Orbit Mode"
               : webglReady
-              ? "Interactive 3D Care Orbit (WebGL)"
+              ? "Interactive 3D Care Orbit (WebGL · Drag to rotate)"
               : "Loading 3D Care Orbit (accessible controls ready)…"}
           </span>
-          <span>Shortcuts: Keys 1–6 · Tab / Enter · Esc</span>
+          <span className="text-[#8AB9B5]">Shortcuts: Keys 1–6 · Tab / Enter · Esc</span>
         </div>
 
         {/* 3D WebGL Canvas + Projected Accessible Node Pins (Desktop & Capable Mobile) */}
         {!use2DFallback ? (
-          <div className="relative h-[430px] w-full sm:h-[470px]">
+          <div className="relative h-[440px] w-full sm:h-[500px]">
             <div
               ref={canvasHostRef}
-              className="h-full w-full"
+              className="h-full w-full cursor-grab active:cursor-grabbing"
               aria-hidden="true"
             />
             {/* Center nucleus accessible card */}
@@ -430,16 +507,16 @@ export function CareOrbitExperience({
               <button
                 type="button"
                 onClick={() => setAssistantOpen(true)}
-                className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full border-2 border-[#0F5C54] bg-white/90 p-2 text-center shadow-sm backdrop-blur transition hover:scale-105"
+                className="pointer-events-auto flex h-24 w-24 flex-col items-center justify-center rounded-full border border-[#65D6CC]/60 bg-[#082F35]/75 p-2 text-center text-white shadow-[0_0_32px_rgba(101,214,204,0.35)] backdrop-blur-md transition hover:scale-105 hover:border-[#65D6CC]"
               >
-                <Sparkles className="h-5 w-5 text-[#0F5C54]" aria-hidden="true" />
-                <span className="mt-1 text-[11px] font-bold leading-tight text-[#132624]">
+                <Sparkles className="h-5 w-5 text-[#65D6CC]" aria-hidden="true" />
+                <span className="mt-1 text-[11px] font-bold leading-tight text-white">
                   Ask NIROPATH
                 </span>
               </button>
             </div>
 
-            {/* Synchronized keyboard/pointer overlay buttons */}
+            {/* Synchronized keyboard/pointer glass overlay buttons */}
             {modules.map((mod, idx) => {
               const coord = projectedCoords[mod.id];
               const fallbackAngle = ((idx * 60 - 90) * Math.PI) / 180;
@@ -458,28 +535,32 @@ export function CareOrbitExperience({
                   onFocus={() => setHoveredId(mod.id)}
                   onBlur={() => setHoveredId(null)}
                   style={{
-                    left: `${Math.max(76, Math.min(leftPx, 920))}px`,
-                    top: `${Math.max(48, Math.min(topPx, 390))}px`,
+                    left: `${Math.max(82, Math.min(leftPx, 920))}px`,
+                    top: `${Math.max(48, Math.min(topPx, 420))}px`,
                     transform: `translate(-50%, -50%) scale(${isSelected ? 1.07 : coord?.scale ?? 1})`,
                   }}
-                  className={`absolute z-10 flex max-w-[165px] items-center gap-2 rounded-2xl border px-3 py-2 text-left transition-shadow ${
+                  className={`absolute z-10 flex max-w-[175px] items-center gap-2 rounded-2xl border px-3 py-2 text-left backdrop-blur-md transition-shadow ${
                     isHighlighted
-                      ? "border-[#C8821A] bg-[#FDF5E6] ring-2 ring-[#C8821A]/40"
+                      ? "border-[#F0B44B] bg-[#3A2D12]/80 text-[#FFF4DC] ring-2 ring-[#F0B44B]/40"
                       : isSelected
-                      ? "border-[#0F5C54] bg-[#E6F2F0] shadow-md"
-                      : "border-[#D4DFDC] bg-white/95 hover:border-[#0F5C54]"
+                      ? "border-[#65D6CC] bg-[#0C444B]/90 text-white shadow-[0_0_24px_rgba(101,214,204,0.38)]"
+                      : "border-[#65D6CC]/30 bg-[#082F35]/72 text-[#EFF7F7] hover:border-[#65D6CC]"
                   }`}
                   aria-label={`${mod.title}: ${mod.description} (${mod.hint})`}
                 >
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E6F2F0] text-[#0F5C54]">
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
+                      isHighlighted
+                        ? "bg-[#F0B44B]/20 text-[#F0B44B]"
+                        : "bg-[#23AFA5]/25 text-[#65D6CC]"
+                    }`}
+                  >
                     {mod.icon}
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-xs font-bold text-[#132624]">
-                      {mod.title}
-                    </span>
+                    <span className="block truncate text-xs font-bold">{mod.title}</span>
                     {mod.badge && (
-                      <span className="block truncate text-[10px] font-medium text-[#475E5B]">
+                      <span className="block truncate text-[10px] font-medium text-[#A9D5D1]">
                         {mod.badge}
                       </span>
                     )}
@@ -489,7 +570,7 @@ export function CareOrbitExperience({
             })}
           </div>
         ) : (
-          /* 2D Radial & Responsive Grid Fallback (PRD 5.4: identical labels & actions, zero horizontal scroll) */
+          /* 2D Radial & Responsive Grid Fallback (identical labels & actions, zero horizontal scroll) */
           <div className="p-4 sm:p-8">
             <div className="mx-auto grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {modules.map((mod) => {
@@ -499,24 +580,24 @@ export function CareOrbitExperience({
                     key={mod.id}
                     type="button"
                     onClick={() => handleNodeOpen(mod, "orbit_2d")}
-                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left transition ${
+                    className={`flex flex-col justify-between rounded-2xl border p-4 text-left backdrop-blur-md transition ${
                       isHighlighted
-                        ? "border-[#C8821A] bg-[#FDF5E6] ring-2 ring-[#C8821A]/40"
-                        : "border-[#D4DFDC] bg-white hover:border-[#0F5C54] hover:bg-[#F7FBF9]"
+                        ? "border-[#F0B44B] bg-[#3A2D12]/75 text-[#FFF4DC] ring-2 ring-[#F0B44B]/35"
+                        : "border-[#65D6CC]/25 bg-[#0C444B]/65 text-white hover:border-[#65D6CC] hover:bg-[#0C444B]/85"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E6F2F0] text-[#0F5C54]">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#23AFA5]/25 text-[#65D6CC]">
                         {mod.icon}
                       </span>
-                      <StatusChip label={mod.hint} tone="sage" />
+                      <StatusChip label={mod.hint} tone="teal" />
                     </div>
                     <div className="mt-3">
-                      <h2 className="text-base font-bold text-[#132624]">{mod.title}</h2>
-                      <p className="mt-1 text-xs text-[#475E5B]">{mod.description}</p>
+                      <h2 className="text-base font-bold text-white">{mod.title}</h2>
+                      <p className="mt-1 text-xs text-[#C1E2DF]">{mod.description}</p>
                     </div>
                     {mod.badge && (
-                      <p className="mt-3 text-xs font-semibold text-[#0F5C54]">{mod.badge}</p>
+                      <p className="mt-3 text-xs font-semibold text-[#65D6CC]">{mod.badge}</p>
                     )}
                   </button>
                 );
@@ -527,11 +608,11 @@ export function CareOrbitExperience({
 
         {/* Hover / Focus Detail Strip */}
         {activeDetails && (
-          <div className="border-t border-[#E4ECEA] bg-white/90 px-4 py-3 text-xs text-[#132624]">
-            <span className="font-bold text-[#0F5C54]">{activeDetails.title}</span>
-            <span className="mx-2 text-[#CBD8D2]">|</span>
+          <div className="border-t border-white/10 bg-[#06252A]/85 px-4 py-3 text-xs text-[#E4F4F2] backdrop-blur">
+            <span className="font-bold text-[#65D6CC]">{activeDetails.title}</span>
+            <span className="mx-2 text-white/30">|</span>
             <span>{activeDetails.description}</span>
-            <span className="ml-2 text-[#475E5B]">({activeDetails.hint})</span>
+            <span className="ml-2 text-[#9BCAC6]">({activeDetails.hint})</span>
           </div>
         )}
       </div>

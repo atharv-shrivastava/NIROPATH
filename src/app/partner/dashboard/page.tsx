@@ -17,8 +17,11 @@ import {
 } from "lucide-react";
 import { RoleGuard } from "@/components/auth/RoleGuard";
 import { useDemoAuth } from "@/components/auth/DemoAuthProvider";
+import { useSession } from "@/components/providers/SessionProvider";
 import type { OrgSubtype } from "@/lib/auth/demo-auth";
 import { formatINR } from "@/lib/format";
+import { getStrings } from "@/lib/i18n";
+import type { AppLanguage } from "@/lib/types";
 import type {
   AdCategory,
   ClinicAppointment,
@@ -85,6 +88,9 @@ const SUBTYPE_META: Record<
 function PartnerHubInner() {
   const router = useRouter();
   const { demoUser, logoutDemo } = useDemoAuth();
+  const { session, updateSession } = useSession();
+  const lang = session?.language ?? "en";
+  const partnerStrings = getStrings(lang).pages.partner;
   const [data, setData] = useState<PartnerPayload | null>(null);
   const [orgFacilities, setOrgFacilities] = useState<RealFacilityRecord[]>([]);
   const [orgPrices, setOrgPrices] = useState<RealPriceRecord[]>([]);
@@ -280,7 +286,21 @@ function PartnerHubInner() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1 rounded-xl bg-white/15 p-1 text-[11px] font-semibold">
+              {(["en", "hi", "hinglish"] as AppLanguage[]).map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => void updateSession({ language: code })}
+                  className={`rounded-lg px-2 py-0.5 ${
+                    lang === code ? "bg-white text-[#142321]" : "text-white/90"
+                  }`}
+                >
+                  {code === "hi" ? "हिन्दी" : code === "hinglish" ? "Hinglish" : "EN"}
+                </button>
+              ))}
+            </div>
             <span className="hidden text-white/80 sm:inline">
               {demoUser?.displayName}
             </span>
@@ -290,7 +310,7 @@ function PartnerHubInner() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 font-semibold text-white hover:bg-white/25"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              Logout / Switch Role
+              {partnerStrings.logout}
             </button>
           </div>
         </div>
